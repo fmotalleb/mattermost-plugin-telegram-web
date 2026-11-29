@@ -589,6 +589,37 @@ class CDP {
         const bootErrors = await cdp.eval('window.__pageErrors');
         ok(bootErrors.length === 0, `bundle booted without page errors${bootErrors.length ? ` (${bootErrors[0]})` : ''}`);
 
+        if (process.env.TGW_CHAT_DENSITY_ONLY) {
+            const heights = await cdp.eval(`(() => {
+                const row = document.querySelector('.tgw-chat-row');
+                const normal = row.getBoundingClientRect().height;
+                document.querySelector('.tgw-root').classList.add('tgw-compact');
+                const compact = row.getBoundingClientRect().height;
+                document.querySelector('.tgw-root').classList.remove('tgw-compact');
+                return {normal, compact};
+            })()`);
+            ok(heights.normal < 64 && heights.compact < heights.normal, `compact mode reduces chat row height (${JSON.stringify(heights)})`);
+            await cdp.eval(`(() => {
+                const body = document.querySelector('.tgw-sidebar-body');
+                body.style.height = '100px';
+                body.scrollTop = 40;
+            })()`);
+            await cdp.waitFor('!!document.querySelector(".tgw-chat-scrollbar-visible")', 3000, 'overlay appears while scrolling');
+            ok(await cdp.eval(`(() => {
+                const body = document.querySelector('.tgw-sidebar-body');
+                const thumb = document.querySelector('.tgw-chat-scrollbar');
+                const box = body.getBoundingClientRect();
+                const bar = thumb.getBoundingClientRect();
+                return body.clientWidth === body.offsetWidth && bar.left > box.left && bar.right < box.right;
+            })()`), 'scrollbar overlays the list without reserving width');
+            await sleep(2200);
+            ok(await cdp.eval('!document.querySelector(".tgw-chat-scrollbar-visible")'), 'scrollbar hides after two seconds without scrolling');
+            await cdp.eval('document.querySelector(".tgw-sidebar-body").scrollTop = 0');
+            await cdp.waitFor('!!document.querySelector(".tgw-chat-scrollbar-visible")', 3000, 'overlay returns on subsequent scroll');
+            report('CHAT DENSITY BROWSER TEST');
+            return;
+        }
+
         if (process.env.TGW_SIDEBAR_ONLY) {
             const viewport = (width) => cdp.send('Emulation.setDeviceMetricsOverride', {width, height: 840, deviceScaleFactor: 1, mobile: false});
             const grip = '.tgw-sidebar-grip';

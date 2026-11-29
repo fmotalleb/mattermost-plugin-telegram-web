@@ -33,6 +33,7 @@ import {clearComposerDraft, selectChannelDrafts, subscribeSyncedDraftDeletion} f
 import {useTodoCounts} from '../mm/todos';
 import {updateSettings} from '../mm/settings';
 import {ChatList} from './ChatList';
+import {ChatListScrollbar} from './ChatListScrollbar';
 import {folderIcon} from './FolderIcons';
 import {overlayRoot} from './portal';
 import {FOLDER_WIDTH, SidebarDivider, useSidebarSize} from './SidebarSize';
@@ -246,6 +247,7 @@ function SidebarContents({myId}: {myId: string}) {
     }, [serverDrafts, localDrafts]);
     const [menu, setMenu] = useState<{x: number; y: number; items: MenuEntry[]; align?: 'left' | 'right'} | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
+    const listRef = useRef<HTMLDivElement>(null);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const userButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -652,7 +654,8 @@ function SidebarContents({myId}: {myId: string}) {
                 </nav>
             )}
 
-            <div id="tgw-sidebar-body" className="tgw-sidebar-body" onScroll={() => { if (avatarLabel) setAvatarLabel(null); }}
+            <div className="tgw-sidebar-viewport">
+            <div ref={listRef} id="tgw-sidebar-body" className="tgw-sidebar-body" onScroll={() => { if (avatarLabel) setAvatarLabel(null); }}
                 onFocus={(event) => {
                     const row = (event.target as HTMLElement).closest<HTMLElement>('.tgw-chat-row');
                     if (!size.compact || !row?.matches(':focus-visible')) return;
@@ -708,6 +711,8 @@ function SidebarContents({myId}: {myId: string}) {
                         emptyBody={tab?.kind === 'todos' ? 'Chats with unfinished tasks will appear here.' : tab?.kind === 'unread' ? 'You are all caught up.' : 'Start a conversation to see it listed here.'}
                     />
                 )}
+            </div>
+            <ChatListScrollbar scrollRef={listRef}/>
             </div>
 
             <footer className="tgw-user-panel">
