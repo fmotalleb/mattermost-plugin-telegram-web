@@ -1,8 +1,9 @@
-// Message composer: markdown-lite toolbar, attachments, emoji, reply/edit modes, typing events.
+// Message composer: formatting, attachments, emoji, reply/edit modes, typing events.
 
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {api} from '../mm/api';
 import {getBlock} from '../mm/posts';
+import {safeLinkURL} from '../mm/urls';
 import {attachmentSummary, directionOf, displayName, fileKindOf, formatBytes, formatDuration, throttle, toPlainPreview} from '../mm/utils';
 import {EmojiText} from './EmojiText';
 import type {MMChannel, MMFileInfo, MMPost, MMPostPriority} from '../mm/types';
@@ -11,7 +12,8 @@ import {EmojiPicker} from './EmojiPicker';
 import {SendOptions} from './SendOptions';
 import {useCommandAutocomplete} from './Commands';
 import {useMentionAutocomplete} from './MentionAutocomplete';
-import {IconAttach, IconBold, IconClose, IconCode, IconEdit, IconEmoji, IconEye, IconItalic, IconLink, IconMic, IconPause, IconPlay, IconQuote, IconSend, IconStop, IconStrike, IconTrash} from './primitives';
+import {IconAttach, IconBold, IconClose, IconCode, IconEdit, IconEmoji, IconEye, IconItalic, IconLink, IconMic, IconPause, IconPlay, IconQuote, IconStop, IconStrike, IconTrash} from './primitives';
+import {isContextMenuKey, Menu, menuPositionFromElement, menuPositionFromEvent} from './menu';
 import {MessageBody} from './render';
 import {useSelector} from '../mm/store';
 import {clearComposerDraft, clearComposerDraftText, getComposerDraft, saveComposerDraft, selectComposerDraft} from '../mm/drafts';
@@ -19,6 +21,21 @@ import {useVoiceRecorder} from './voice';
 import {deferred} from './deferred';
 
 const PendingImageEditor = deferred(() => import(/* webpackChunkName: "imageviewer" */ './ImageViewer').then((module) => module.ImagePreview), 'image editor');
+
+interface DraftSelection {
+    source: string;
+    start: number;
+    end: number;
+}
+
+function draftSelection(element: HTMLTextAreaElement): DraftSelection {
+    return {source: element.value, start: element.selectionStart, end: element.selectionEnd};
+}
+
+function pastedWebURL(text: string): string | undefined {
+    const url = text.trim();
+    return /^https?:\/\/\S+$/i.test(url) ? safeLinkURL(url) : undefined;
+}
 
 /** Grows (and shrinks) the textarea to its content, clamped to one line..320px. */
 function autoGrow(element: HTMLTextAreaElement | null) {
@@ -85,16 +102,19 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
     const [previewId, setPreviewId] = useState('');
     const [showEmoji, setShowEmoji] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
+    const [formatMenu, setFormatMenu] = useState<(DraftSelection & {x: number; y: number; trigger: HTMLTextAreaElement}) | null>(null);
     const [urgent, setUrgent] = useState(false);
     const [restoreSchedule, setRestoreSchedule] = useState<{id: string; scheduledAt: number; channelId: string} | null>(null);
     const [sending, setSending] = useState(false);
     const sendInFlight = useRef(false);
     useEffect(() => { setUrgent(false); setRestoreSchedule(null); setShowPreview(false); }, [channel.id]);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const rightClickSelection = useRef<DraftSelection | null>(null);
     const composing = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const voice = useVoiceRecorder((message) => actions.toast(message, 'error'));
     const recording = voice.status === 'recording';
+    useLayoutEffect(() => { setFormatMenu(null); }, [channel.id, editing, recording, message]);
     const isCommand = !editing && /^\/[^\s/]+/.test(message.trim());
     // Replying threads the message onto the root of the post being answered (answering a reply
     // keeps it in the same thread). Without this every reply went out as a brand new root post
@@ -189,7 +209,28 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
     // ordinary typing. Without this an edit of a large message stayed stuck at one line.
     useLayoutEffect(() => {
         autoGrow(textareaRef.current);
-    }, [message]);
+    }, [message, recording]);
+
+    useLayoutEffect(() => {
+        const element = textareaRef.current;
+        if (!element || typeof ResizeObserver === 'undefined') return;
+        let width = element.getBoundingClientRect().width;
+        let frame = 0;
+        const observer = new ResizeObserver(() => {
+            const nextWidth = element.getBoundingClientRect().width;
+            if (nextWidth === width) return;
+            width = nextWidth;
+            // Resizing the textarea also resizes the message viewport it shares a column with.
+            // Defer that layout change until after ResizeObserver has delivered notifications.
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => autoGrow(element));
+        });
+        observer.observe(element);
+        return () => {
+            observer.disconnect();
+            cancelAnimationFrame(frame);
+        };
+    }, [recording]);
 
     // Pending attachments and voice takes belong to the conversation that created them.
     const channelRef = useRef(channel.id);
@@ -229,20 +270,33 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
         actions.setUI({scheduledDraft: undefined});
     }, [ui.scheduledDraft, channel.id, quick]);
 
-    const insertMarkdown = (prefix: string, suffix = prefix, placeholderText = '') => {
+    const insertMarkdown = ({source, start, end}: DraftSelection, prefix: string, suffix: string, selection = source.slice(start, end)) => {
         const element = textareaRef.current;
-        if (!element) {
-            return;
-        }
-        const start = element.selectionStart;
-        const end = element.selectionEnd;
-        const selection = message.slice(start, end) || placeholderText;
-        const next = `${message.slice(0, start)}${prefix}${selection}${suffix}${message.slice(end)}`;
+        if (!element || source !== messageRef.current) return;
+        const next = `${source.slice(0, start)}${prefix}${selection}${suffix}${source.slice(end)}`;
         setComposerMessage(next);
         requestAnimationFrame(() => {
-            element.focus();
+            if (!element.isConnected || element.value !== next) return;
+            element.focus({preventScroll: true});
             element.setSelectionRange(start + prefix.length, start + prefix.length + selection.length);
         });
+    };
+
+    const insertLink = (selection: DraftSelection, url: string) => {
+        const label = selection.source.slice(selection.start, selection.end).replace(/[\\[\]]/g, '\\$&');
+        const destination = url.replace(/[\\()]/g, '\\$&');
+        insertMarkdown(selection, '[', '](' + destination + ')', label);
+    };
+
+    const openFormatMenu = (event: React.MouseEvent<HTMLTextAreaElement> | React.KeyboardEvent<HTMLTextAreaElement>, position: {x: number; y: number}, captured?: DraftSelection | null) => {
+        const trigger = event.currentTarget;
+        const selection = captured?.source === trigger.value ? captured : draftSelection(trigger);
+        if (composing.current || selection.start === selection.end) return;
+        event.preventDefault();
+        event.stopPropagation();
+        trigger.setSelectionRange(selection.start, selection.end);
+        mentions.dismiss();
+        setFormatMenu({...selection, ...position, trigger});
     };
 
     const attachFiles = async (incoming: FileList | File[] | null, voiceMeta?: {durationMs: number; levels: number[]}) => {
@@ -490,23 +544,30 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
                 </div>
             )}
 
-            <div className="tgw-composer-toolbar">
-                <button type="button" title="Bold" onClick={() => insertMarkdown('**', '**', 'bold')}><IconBold size={18}/></button>
-                <button type="button" title="Italic" onClick={() => insertMarkdown('*', '*', 'italic')}><IconItalic size={18}/></button>
-                <button type="button" title="Strikethrough" onClick={() => insertMarkdown('~~', '~~', 'strikethrough')}><IconStrike size={18}/></button>
-                <button type="button" title="Code" onClick={() => insertMarkdown('`', '`', 'code')}><IconCode size={18}/></button>
-                <button type="button" title="Code block" onClick={() => insertMarkdown('```\n', '\n```', 'code')}><IconQuote size={18}/></button>
-                <button type="button" title="Link" onClick={() => insertMarkdown('[', '](https://)', 'link')}><IconLink size={18}/></button>
-                <button type="button" title={showPreview ? 'Close message preview' : 'Preview message'} aria-label={showPreview ? 'Close message preview' : 'Preview message'} aria-pressed={showPreview} onClick={() => setShowPreview((value) => !value)}><IconEye size={18}/></button>
-                <SendOptions key={channel.id} restoreSchedule={restoreSchedule?.channelId === channel.id ? restoreSchedule : null} urgent={urgent} onUrgent={setUrgent}
-                    priorityDisabled={!!threadRootId || isCommand}
-                    disabled={!!editing || recording} busy={sending}
-                    canSend={!!(message.trim() || files.length) && attachmentsReady}
-                    onSchedule={async (timestamp) => { const sent = await send(timestamp); if (sent) setRestoreSchedule(null); return sent; }}/>
-            </div>
+            {formatMenu && <Menu {...formatMenu} label="Format selected text" onClose={() => setFormatMenu(null)} items={[
+                {key: 'bold', label: 'Bold', icon: <IconBold size={18}/>, onClick: () => insertMarkdown(formatMenu, '**', '**')},
+                {key: 'italic', label: 'Italic', icon: <IconItalic size={18}/>, onClick: () => insertMarkdown(formatMenu, '*', '*')},
+                {key: 'strike', label: 'Strikethrough', icon: <IconStrike size={18}/>, onClick: () => insertMarkdown(formatMenu, '~~', '~~')},
+                {key: 'code', label: 'Inline code', icon: <IconCode size={18}/>, onClick: () => insertMarkdown(formatMenu, '`', '`')},
+                {key: 'code-block', label: 'Code block', icon: <IconQuote size={18}/>, onClick: () => {
+                    const {source, start, end} = formatMenu;
+                    const prefix = start > 0 && source[start - 1] !== '\n' ? '\n```\n' : '```\n';
+                    const suffix = end < source.length && source[end] !== '\n' ? '\n```\n' : '\n```';
+                    insertMarkdown(formatMenu, prefix, suffix);
+                }},
+                {key: 'link', label: 'Link', icon: <IconLink size={18}/>, onClick: () => insertLink(formatMenu, 'https://')},
+                'separator',
+                {key: 'preview', label: 'Preview message', icon: <IconEye size={18}/>, onClick: () => setShowPreview(true)},
+            ]}/>}
 
             {showPreview && !recording && <div className="tgw-composer-preview" role="region" aria-label="Message preview">
-                <div className="tgw-composer-preview-heading">Message preview</div>
+                <div className="tgw-composer-preview-heading">
+                    <span>Message preview</span>
+                    <button type="button" className="tgw-composer-icon" aria-label="Close message preview" onClick={() => {
+                        setShowPreview(false);
+                        textareaRef.current?.focus({preventScroll: true});
+                    }}><IconClose size={16}/></button>
+                </div>
                 {message.trim() ? <div className="tgw-msg-out"><div className="tgw-bubble"><MessageBody message={message} className="tgw-message-text"/></div></div> : <div className="tgw-composer-preview-empty">Write a message to preview its formatting.</div>}
             </div>}
 
@@ -585,6 +646,15 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
                         }}
                         onSelect={(event) => updateMentionSelection(event.currentTarget)}
                         onClick={(event) => updateMentionSelection(event.currentTarget)}
+                        onMouseDown={(event) => {
+                            // Chromium may move the caret before dispatching contextmenu.
+                            rightClickSelection.current = event.button === 2 ? draftSelection(event.currentTarget) : null;
+                        }}
+                        onContextMenu={(event) => {
+                            const captured = rightClickSelection.current;
+                            rightClickSelection.current = null;
+                            openFormatMenu(event, menuPositionFromEvent(event), captured);
+                        }}
                         onCompositionStart={() => {
                             composing.current = true;
                             mentions.dismiss();
@@ -594,20 +664,23 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
                             updateMentionSelection(event.currentTarget);
                         }}
                         onBlur={(event) => mentions.onBlur(event.relatedTarget)}
-                        onKeyDown={onKeyDown}
+                        onKeyDown={(event) => {
+                            if (isContextMenuKey(event)) {
+                                openFormatMenu(event, menuPositionFromElement(event.currentTarget));
+                                return;
+                            }
+                            onKeyDown(event);
+                        }}
                         aria-autocomplete="list"
                         aria-expanded={autocomplete.controls ? true : undefined}
                         aria-controls={autocomplete.controls}
                         aria-activedescendant={autocomplete.active}
+                        aria-keyshortcuts="Shift+F10"
                         onPaste={(event) => {
                             // Screenshots and copied images arrive as files on the clipboard; a
                             // textarea would silently drop them, so hand them to the upload path.
-                            const items = event.clipboardData?.items;
-                            if (!items) {
-                                return;
-                            }
                             const pasted: File[] = [];
-                            for (const item of Array.from(items)) {
+                            for (const item of Array.from(event.clipboardData?.items || [])) {
                                 if (item.kind === 'file') {
                                     const file = item.getAsFile();
                                     if (file && (file.size || file.type)) {
@@ -615,11 +688,19 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
                                     }
                                 }
                             }
-                            if (!pasted.length) {
+                            if (pasted.length) {
+                                event.preventDefault();
+                                attachFiles(pasted);
                                 return;
                             }
-                            event.preventDefault();
-                            attachFiles(pasted);
+                            const selection = draftSelection(event.currentTarget);
+                            if (!composing.current && selection.source.slice(selection.start, selection.end).trim()) {
+                                const url = pastedWebURL(event.clipboardData?.getData?.('text/plain') || '');
+                                if (url) {
+                                    event.preventDefault();
+                                    insertLink(selection, url);
+                                }
+                            }
                         }}
                     />
                     {commandAutocomplete.picker}
@@ -631,15 +712,12 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
                     >
                         <IconEmoji size={20}/>
                     </button>
-                    <button
-                        type="button"
-                        className={`tgw-send-button ${message.trim() || files.length ? 'tgw-send-button-active' : ''}`}
-                        onClick={() => send()}
-                        disabled={sending}
-                        title={editing ? 'Save changes' : 'Send'}
-                    >
-                        {editing ? <IconEdit size={18}/> : <IconSend size={18}/>}
-                    </button>
+                    <SendOptions key={channel.id} restoreSchedule={restoreSchedule?.channelId === channel.id ? restoreSchedule : null}
+                        urgent={urgent} onUrgent={setUrgent} priorityDisabled={!!threadRootId || isCommand}
+                        editing={!!editing} busy={sending} hasContent={!!(message.trim() || files.length)}
+                        canSend={!!(message.trim() || files.length) && attachmentsReady}
+                        onSend={() => send()}
+                        onSchedule={async (timestamp) => { const sent = await send(timestamp); if (sent) setRestoreSchedule(null); return sent; }}/>
                 </div>
             )}
 

@@ -342,22 +342,22 @@ class CDP {
         }
     }
 
-    async click(x, y) {
+    async click(x, y, button = 'left') {
         for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
             // eslint-disable-next-line no-await-in-loop
             await this.send('Input.dispatchMouseEvent', {
                 type,
                 x,
                 y,
-                button: 'left',
-                buttons: type === 'mousePressed' ? 1 : 0,
+                button,
+                buttons: type === 'mousePressed' ? (button === 'right' ? 2 : 1) : 0,
                 clickCount: 1,
             });
         }
     }
 
     /** Click the element matching a selector at real-mouse coordinates. */
-    async clickSelector(selector, occurrence = 0) {
+    async clickSelector(selector, occurrence = 0, button = 'left') {
         const point = await this.eval(`(() => {
             const nodes = document.querySelectorAll(${JSON.stringify(selector)});
             const node = nodes[${occurrence}];
@@ -369,7 +369,25 @@ class CDP {
         if (!point) {
             throw new Error(`no element to click: ${selector}`);
         }
-        await this.click(point.x, point.y);
+        await this.click(point.x, point.y, button);
+    }
+
+    async chooseComposerItem(menuLabel, itemLabel) {
+        const selector = `[role="menu"][aria-label="${menuLabel}"] button`;
+        const occurrence = await this.waitFor(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).findIndex(
+            item => item.textContent.startsWith(${JSON.stringify(itemLabel)})
+        ) + 1`, 3000, itemLabel);
+        await this.clickSelector(selector, occurrence - 1);
+    }
+
+    async openComposerPreview() {
+        await this.eval(`(() => {
+            const area = document.querySelector('.tgw-composer textarea');
+            area.focus();
+            area.select();
+            area.dispatchEvent(new KeyboardEvent('keydown', {key: 'ContextMenu', bubbles: true, cancelable: true}));
+        })()`);
+        await this.chooseComposerItem('Format selected text', 'Preview message');
     }
 
     /** Type like a user: text goes wherever focus currently is. */
@@ -633,7 +651,8 @@ class CDP {
         }
 
         if (process.env.TGW_PREVIEW_ONLY) {
-            await cdp.eval(`(() => {const area = document.querySelector('.tgw-composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, '- سرویس داخلی\\n- Gitlab'); area.dispatchEvent(new Event('input', {bubbles:true})); document.querySelector('[aria-label="Preview message"]').click();})()`);
+            await cdp.eval(`(() => {const area = document.querySelector('.tgw-composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, '- سرویس داخلی\\n- Gitlab'); area.dispatchEvent(new Event('input', {bubbles:true}));})()`);
+            await cdp.openComposerPreview();
             await cdp.waitFor('!!document.querySelector(".tgw-composer-preview ul li")', 5000, 'rendered preview list');
             const rtl = await cdp.eval(`(() => {const list=document.querySelector('.tgw-composer-preview ul'), item=list.querySelector('li'); return {list:getComputedStyle(list).direction, marker:getComputedStyle(item, '::marker').direction, start:getComputedStyle(list).paddingRight, end:getComputedStyle(list).paddingLeft};})()`);
             ok(rtl.list === 'rtl' && rtl.marker === 'rtl' && parseFloat(rtl.start) > 0 && parseFloat(rtl.end) === 0, `Persian list markers use the right side (${JSON.stringify(rtl)})`);
@@ -695,7 +714,7 @@ class CDP {
             await checkNumberedList('[data-post-id] ol', 'Current Mattermost sent message');
             await cdp.eval('delete window.PostUtils');
             await setDraft();
-            await cdp.clickSelector('[aria-label="Preview message"]');
+            await cdp.openComposerPreview();
             await cdp.waitFor('!!document.querySelector(".tgw-composer-preview ol li strong")', 5000, 'fallback ordered preview');
             await checkNumberedList('.tgw-composer-preview ol', 'Built-in Markdown preview');
             report('MESSAGE PREVIEW BROWSER TEST');
@@ -1173,19 +1192,64 @@ class CDP {
             input.dispatchEvent(new Event('input', {bubbles: true}));
         })()`);
 
-        console.log('\n== delivery options layout ==');
-        const deliveryLayout = await cdp.eval(`(() => {
-            const link = document.querySelector('.tgw-composer-toolbar button[title="Link"]').getBoundingClientRect();
-            const urgent = document.querySelector('.tgw-urgent-toggle').getBoundingClientRect();
-            const schedule = document.querySelector('.tgw-schedule-toggle').getBoundingClientRect();
-            const input = document.querySelector('.tgw-composer textarea').getBoundingClientRect();
-            return urgent.left >= link.right && schedule.left >= urgent.right && schedule.bottom <= input.top;
+        console.log('\n== composer layout and context menus ==');
+        const composerRowFits = (scope = '.tgw-shell') => cdp.eval(`(() => {
+            const composer = document.querySelector('${scope} .tgw-composer');
+            const row = composer.querySelector('.tgw-composer-input');
+            const bounds = row.getBoundingClientRect();
+            const controls = Array.from(row.querySelectorAll('button, textarea')).map(node => node.getBoundingClientRect());
+            const center = bounds.top + bounds.height / 2;
+            return !composer.querySelector('.tgw-composer-toolbar') && controls.every((rect, i) =>
+                Math.abs(rect.top + rect.height / 2 - center) < 2 && rect.right <= bounds.right &&
+                (!i || controls[i - 1].right <= rect.left));
         })()`);
-        ok(deliveryLayout, 'urgent and schedule controls sit right of formatting and above input');
-        await cdp.send('Emulation.setDeviceMetricsOverride', {width: 420, height: 700, deviceScaleFactor: 1, mobile: false});
-        await cdp.eval('document.querySelector(".tgw-chat-row").click()');
-        await sleep(100);
-        await cdp.eval('document.querySelector(".tgw-schedule-toggle").click()');
+        const menuFits = () => cdp.eval(`(() => {
+            const menu = document.querySelector('.tgw-composer-menu');
+            const r = menu.getBoundingClientRect();
+            return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+                menu.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })()`);
+        for (const width of [1440, 420]) {
+            await cdp.send('Emulation.setDeviceMetricsOverride', {width, height: 700, deviceScaleFactor: 1, mobile: false});
+            await cdp.eval('document.querySelector(".tgw-chat-row").click()');
+            await cdp.waitFor('document.querySelector(".tgw-composer textarea")?.getBoundingClientRect().width > 0', 3000, 'visible composer');
+            ok(await composerRowFits(), `composer controls fit on one row at ${width}px`);
+            const area = '.tgw-composer textarea';
+            const initialHeight = await cdp.eval(`document.querySelector('${area}').clientHeight`);
+            await cdp.eval(`document.querySelector('${area}').focus()`);
+            await cdp.type('format me');
+            await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 8, text: '\r'});
+            await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 8});
+            await cdp.type('next line');
+            const multiline = await cdp.eval(`(() => {const area = document.querySelector('${area}'); return {value: area.value, height: area.clientHeight};})()`);
+            ok(multiline.value === 'format me\nnext line' && multiline.height > initialHeight &&
+                await composerRowFits(), `Shift+Enter grows the input and keeps controls on the same row at ${width}px (${JSON.stringify(multiline)})`);
+            const selectionPoint = await cdp.eval(`(() => {
+                const area = document.querySelector('.tgw-composer textarea');
+                area.setSelectionRange(0, 9);
+                const r = area.getBoundingClientRect();
+                return {x: r.left + 24, y: r.top + 14};
+            })()`);
+            await cdp.click(selectionPoint.x, selectionPoint.y, 'right');
+            await cdp.waitFor('!!document.querySelector("[aria-label=\\"Format selected text\\"]")', 3000, 'formatting menu');
+            ok(await menuFits(), `formatting menu fits at ${width}px`);
+            await cdp.chooseComposerItem('Format selected text', 'Bold');
+            await cdp.waitFor(`document.activeElement?.value === '**format me**\\nnext line' && document.activeElement.selectionStart === 2 && document.activeElement.selectionEnd === 11`, 3000, 'selected text becomes bold');
+            await cdp.eval(`(() => {
+                const area = document.querySelector('.tgw-composer textarea');
+                Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, '');
+                area.dispatchEvent(new Event('input', {bubbles: true}));
+            })()`);
+            await cdp.clickSelector('.tgw-send-options .tgw-send-button', 0, 'right');
+            await cdp.waitFor('!!document.querySelector("[aria-label=\\"Send options\\"]")', 3000, 'send options');
+            ok(await menuFits(), `send options fit at ${width}px`);
+            if (width === 1440) {
+                await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+                await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+                ok(await cdp.eval('!document.querySelector(".tgw-composer-menu") && document.activeElement.matches(".tgw-send-button")'), 'Escape closes Send options and restores focus');
+            }
+        }
+        await cdp.chooseComposerItem('Send options', 'Schedule message');
         await cdp.waitFor('!!document.querySelector(".tgw-schedule-panel input")', 3000, 'schedule picker');
         await cdp.waitFor('document.activeElement === document.querySelector(".tgw-schedule-panel input")', 3000, 'date input focus');
         ok(await cdp.eval('document.activeElement === document.querySelector(".tgw-schedule-panel input")'), 'schedule picker focuses the date input');
@@ -1194,7 +1258,7 @@ class CDP {
         await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
         await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
         await cdp.waitFor('!document.querySelector(".tgw-schedule-panel")', 3000, 'schedule picker closes');
-        ok(await cdp.eval('document.activeElement === document.querySelector(".tgw-schedule-toggle")'), 'closing schedule picker returns focus to its control');
+        ok(await cdp.eval('document.activeElement === document.querySelector(".tgw-send-button")'), 'closing schedule picker returns focus to Send');
         await cdp.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
 
         console.log('\n== bulk channel notification dialog ==');
@@ -1244,15 +1308,15 @@ class CDP {
             window.dispatchEvent(new Event('focus'));
         })()`);
         await cdp.waitFor('document.querySelector(".tgw-schedule-count")?.textContent === "2"', 5000, 'scheduled count');
-        const schedulePoint = await cdp.eval(`(() => {const r = document.querySelector('.tgw-schedule-toggle').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
-        await cdp.send('Input.dispatchMouseEvent', {type:'mousePressed', button:'right', buttons:2, clickCount:1, ...schedulePoint});
-        await cdp.send('Input.dispatchMouseEvent', {type:'mouseReleased', button:'right', buttons:0, clickCount:1, ...schedulePoint});
+        await cdp.clickSelector('.tgw-send-options .tgw-send-button', 0, 'right');
+        ok(await cdp.waitFor(`document.querySelector('[aria-label="Send options"]')?.textContent.includes('View scheduled messages (2, 1 failed)')`, 3000, 'queue counts in the menu'), 'Send options shows scheduled and failed counts');
+        await cdp.chooseComposerItem('Send options', 'View scheduled messages');
         await cdp.waitFor('document.querySelectorAll(".tgw-scheduled-message").length === 2', 3000, 'scheduled message list');
         ok(await cdp.eval(`(() => {const modal = document.querySelector('[aria-label="Scheduled messages"]'); return modal.contains(document.activeElement) && !modal.textContent.includes('Private queue') && !modal.textContent.includes('Other channel queue');})()`), 'right click opens and focuses this user’s current-chat queue');
         await cdp.send('Emulation.setDeviceMetricsOverride', {width:420,height:700,deviceScaleFactor:1,mobile:false});
         await sleep(100);
         ok(await cdp.eval(`(() => {const modal = document.querySelector('[aria-label="Scheduled messages"]'); const r = modal.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && modal.scrollWidth <= modal.clientWidth;})()`), 'scheduled queue modal fits a narrow viewport');
-        ok(await cdp.eval('getComputedStyle(document.querySelector(".tgw-schedule-count")).display !== "none"'), 'scheduled indicator remains visible on compact toolbar');
+        ok(await cdp.eval('getComputedStyle(document.querySelector(".tgw-schedule-count")).display !== "none"'), 'scheduled indicator remains visible on Send in the compact composer');
         fs.writeFileSync('/tmp/tgw-scheduled-queue.png', Buffer.from((await cdp.send('Page.captureScreenshot',{format:'png'})).data,'base64'));
         await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
         await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -1291,9 +1355,9 @@ class CDP {
         await cdp.waitFor('!document.querySelector(".tgw-modal[aria-label^=User]")', 3000, 'quick chat photo closes');
         ok(await cdp.eval('!!document.querySelector(".tgw-quick-dialog") && document.querySelector(".tgw-quick-dialog").contains(document.activeElement)'), 'closing a photo preserves quick chat and restores its focus');
 
-        const quickSchedulePoint = await cdp.eval(`(() => {const r = document.querySelector('.tgw-quick-dialog .tgw-schedule-toggle').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
-        await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'right',buttons:2,clickCount:1,...quickSchedulePoint});
-        await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'right',buttons:0,clickCount:1,...quickSchedulePoint});
+        await cdp.clickSelector('.tgw-quick-dialog .tgw-send-button', 0, 'right');
+        ok(await menuFits(), 'Send options is clickable above Quick Chat');
+        await cdp.chooseComposerItem('Send options', 'View scheduled messages');
         await cdp.waitFor('document.querySelectorAll(".tgw-scheduled-message").length === 2',3000,'quick chat queue modal');
         ok(await cdp.eval(`(() => {const modal = document.querySelector('[aria-label="Scheduled messages"]');const r = modal.getBoundingClientRect();return modal.contains(document.activeElement) && modal.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})()`), 'scheduled list opens above quick chat and takes focus');
         await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
@@ -1310,6 +1374,14 @@ class CDP {
         await cdp.send('Emulation.setDeviceMetricsOverride', {width: 420, height: 700, deviceScaleFactor: 1, mobile: false});
         await sleep(100);
         ok(await cdp.eval(`(() => {const r = document.querySelector('.tgw-quick-dialog').getBoundingClientRect(); return r.left >= 16 && r.right <= innerWidth - 16 && r.bottom <= innerHeight - 16;})()`), 'quick chat fits a narrow viewport');
+        ok(await composerRowFits('.tgw-quick-dialog'), 'Quick Chat keeps composer controls on one row');
+        await cdp.clickSelector('.tgw-quick-dialog .tgw-send-button', 0, 'right');
+        await cdp.chooseComposerItem('Send options', 'Schedule message');
+        await cdp.waitFor('document.activeElement?.matches(".tgw-schedule-panel input")', 3000, 'Quick Chat schedule input takes focus');
+        await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+        await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+        ok(await cdp.waitFor('!document.querySelector(".tgw-schedule-panel") && document.activeElement.matches(".tgw-quick-dialog .tgw-send-button")',
+            3000, 'Escape closes the schedule picker inside Quick Chat'), 'Escape closes the Quick Chat schedule picker and returns focus to Send');
         await cdp.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
         await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
         await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
@@ -1696,7 +1768,8 @@ class CDP {
             window.dispatchEvent(new Event('focus'));
         })()`);
         await cdp.waitFor('document.querySelector(".tgw-schedule-count")?.textContent === "1"',5000,'edit queue seed');
-        await cdp.eval(`document.querySelector('.tgw-schedule-toggle').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+        await cdp.clickSelector('.tgw-send-options .tgw-send-button', 0, 'right');
+        await cdp.chooseComposerItem('Send options', 'View scheduled messages');
         await cdp.waitFor('!!document.querySelector(".tgw-scheduled-actions")',3000,'scheduled edit actions');
         await cdp.clickSelector('.tgw-scheduled-actions button:first-child');
         await cdp.waitFor('!!document.querySelector(".tgw-schedule-panel") && !document.querySelector(".tgw-modal")',5000,'edit restored in composer');
@@ -1708,7 +1781,8 @@ class CDP {
             window.dispatchEvent(new Event('focus'));
         })()`);
         await cdp.waitFor('document.querySelector(".tgw-schedule-count")?.textContent === "1"',5000,'remove queue seed');
-        await cdp.eval(`document.querySelector('.tgw-schedule-toggle').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
+        await cdp.clickSelector('.tgw-send-options .tgw-send-button', 0, 'right');
+        await cdp.chooseComposerItem('Send options', 'View scheduled messages');
         await cdp.waitFor('!!document.querySelector(".tgw-scheduled-actions")',3000,'scheduled remove action');
         await cdp.clickSelector('.tgw-scheduled-actions button:last-child');
         await cdp.waitFor('!document.querySelector(".tgw-schedule-count") && !document.querySelector(".tgw-scheduled-message")',5000,'scheduled removal');

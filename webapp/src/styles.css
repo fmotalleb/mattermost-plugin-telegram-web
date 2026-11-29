@@ -2263,36 +2263,6 @@
     cursor: pointer;
 }
 
-.tgw-composer-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 0 2px 6px;
-}
-
-.tgw-composer-toolbar button {
-    border: none;
-    background: transparent;
-    color: var(--tgw-text-tertiary);
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.tgw-composer-toolbar button:hover {
-    color: var(--tgw-link);
-    background: var(--tgw-hover);
-}
-
-.tgw-composer-toolbar button[aria-pressed="true"] {
-    color: var(--tgw-link);
-    background: var(--tgw-accent-soft);
-}
-
 .tgw-composer-preview {
     max-height: min(240px, 30vh);
     overflow-y: auto;
@@ -2303,6 +2273,17 @@
     color: var(--tgw-text-tertiary);
     font-size: 12px;
     margin-bottom: 6px;
+}
+
+.tgw-composer-preview-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.tgw-composer-preview-heading .tgw-composer-icon {
+    width: 26px;
+    height: 26px;
 }
 
 .tgw-composer-preview .tgw-bubble {
@@ -2324,6 +2305,7 @@
 
 .tgw-root .tgw-composer-input textarea {
     flex: 1;
+    min-width: 0;
     resize: none;
     border: none;
     outline: none;
@@ -2969,6 +2951,10 @@
     border: 1px solid var(--tgw-border);
     max-height: min(70vh, 480px);
     overflow-y: auto;
+}
+
+.tgw-composer-menu {
+    z-index: 960;
 }
 
 .tgw-menu-item {
@@ -4503,12 +4489,9 @@ body.tgw-root-active {
 .tgw-root .tgw-command-message { display: block; padding: 12px; color: var(--tgw-text-secondary); background: transparent; border: 0; }
 .tgw-root .tgw-bot-info .tgw-info-text + .tgw-info-text { margin-top: 8px; }
 
-/* Delivery options follow formatting controls on the right of the composer toolbar. */
-.tgw-root .tgw-send-options { display: flex; align-items: center; gap: 2px; margin-left: auto; position: relative; }
-.tgw-root .tgw-send-options > button { width: auto; gap: 5px; border-radius: 8px; padding: 0 8px; font: inherit; font-size: 12px; white-space: nowrap; }
-.tgw-root .tgw-send-options > .tgw-urgent-toggle.active { color: #c62828; background: rgba(198,40,40,.12); }
-.tgw-root .tgw-composer-toolbar button:disabled { opacity: .45; cursor: default; }
+.tgw-root .tgw-send-options { display: flex; flex: 0 0 auto; position: relative; }
 .tgw-root .tgw-schedule-panel { position: absolute; bottom: calc(100% + 8px); right: 0; width: min(300px, calc(100vw - 32px)); padding: 14px; z-index: 40; border: 1px solid var(--tgw-border); border-radius: 12px; color: var(--tgw-text); background: var(--tgw-bg); box-shadow: 0 8px 28px rgba(0,0,0,.2); }
+.tgw-root .tgw-quick-dialog .tgw-schedule-panel { max-width: calc(100vw - 64px); }
 .tgw-root .tgw-schedule-panel label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .tgw-root .tgw-schedule-panel .tgw-input { min-width: 0; width: 100%; }
 .tgw-root .tgw-schedule-panel small { display: block; margin-top: 8px; color: var(--tgw-text-secondary); }
@@ -4516,12 +4499,6 @@ body.tgw-root-active {
 .tgw-root .tgw-schedule-actions .tgw-button { width: auto; height: auto; padding: 8px 12px; font-size: 13px; }
 .tgw-root .tgw-schedule-error { margin-top: 8px; color: #c62828; font-size: 13px; }
 .tgw-root .tgw-msg-priority { color: #c62828; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
-@media (max-width: 480px) {
-    .tgw-root .tgw-send-options > button { width: 30px; padding: 0; }
-    .tgw-root .tgw-send-options > button > span { display: none; }
-}
-.tgw-root.tgw-theme-dark .tgw-urgent-toggle.active,
-.tgw-root.tgw-theme-midnight .tgw-urgent-toggle.active,
 .tgw-root.tgw-theme-dark .tgw-schedule-error,
 .tgw-root.tgw-theme-midnight .tgw-schedule-error,
 .tgw-root.tgw-theme-dark .tgw-msg-priority,
@@ -4530,8 +4507,10 @@ body.tgw-root-active {
 .tgw-root .tgw-avatar-profile-trigger { cursor: pointer; pointer-events: auto; }
 .tgw-root .tgw-avatar-profile-trigger:focus-visible { outline: 2px solid var(--tgw-accent); outline-offset: -3px; }
 
-.tgw-root .tgw-schedule-toggle { position: relative; }
-.tgw-root .tgw-send-options .tgw-schedule-count { display: inline-flex; position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 3px; align-items: center; justify-content: center; border-radius: 9px; background: var(--tgw-accent); color: #fff; font-size: 10px; line-height: 16px; box-shadow: 0 0 0 2px var(--tgw-bg); pointer-events: none; }
+.tgw-root .tgw-send-options .tgw-send-button { position: relative; }
+.tgw-root .tgw-send-options :is(.tgw-schedule-count, .tgw-send-urgent) { display: inline-flex; position: absolute; min-width: 16px; height: 16px; padding: 0 3px; align-items: center; justify-content: center; border-radius: 9px; color: #fff; font-size: 10px; line-height: 16px; box-shadow: 0 0 0 2px var(--tgw-bg); pointer-events: none; }
+.tgw-root .tgw-send-options .tgw-send-urgent { bottom: -3px; left: -3px; background: #c62828; font-weight: 700; }
+.tgw-root .tgw-send-options .tgw-schedule-count { top: -4px; right: -4px; background: var(--tgw-accent); }
 .tgw-root .tgw-send-options .tgw-schedule-count-error { background: #c62828; }
 .tgw-root .tgw-scheduled-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--tgw-text-secondary); font-size: 13px; }
 .tgw-root .tgw-scheduled-list { display: flex; flex-direction: column; gap: 12px; }

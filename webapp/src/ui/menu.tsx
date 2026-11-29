@@ -62,16 +62,18 @@ export interface MenuProps {
     onClose: () => void;
     width?: number;
     align?: 'left' | 'right';
+    label?: string;
+    trigger?: HTMLElement;
 }
 
-export function Menu({x, y, items, onClose, width = 220, align = 'left'}: MenuProps) {
+export function Menu({x, y, items, onClose, width = 220, align = 'left', label, trigger}: MenuProps) {
     const ref = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState({left: x, top: y});
     const {actions} = useTg();
     // Read the live text selection ONCE, when the menu opens: interacting with the menu (focus,
     // the click that is coming) can collapse the DOM selection in some browsers, so the row
     // copies this captured string. With nothing selected — the normal case — no row appears.
-    const [selectedText] = useState(() => getSelectedText());
+    const [selectedText] = useState(() => trigger ? '' : getSelectedText());
     const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
 
     useLayoutEffect(() => {
@@ -96,11 +98,17 @@ export function Menu({x, y, items, onClose, width = 220, align = 'left'}: MenuPr
         setPosition({left, top});
     }, [x, y, align, width]);
 
+    useLayoutEffect(() => {
+        if (trigger) ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll: true});
+    }, [trigger, x, y]);
+
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.stopPropagation();
+                if (trigger) event.preventDefault();
                 onClose();
+                trigger?.focus({preventScroll: true});
             }
         };
         const onPointerDown = (event: MouseEvent) => {
@@ -114,7 +122,7 @@ export function Menu({x, y, items, onClose, width = 220, align = 'left'}: MenuPr
             document.removeEventListener('keydown', onKey, true);
             document.removeEventListener('mousedown', onPointerDown, true);
         };
-    }, [onClose]);
+    }, [onClose, trigger]);
 
     // Put the selected-text action immediately before the full post text when it exists.
     const entries: MenuEntry[] = items.slice();
@@ -138,9 +146,25 @@ export function Menu({x, y, items, onClose, width = 220, align = 'left'}: MenuPr
     return createPortal(
         <div
             ref={ref}
-            className="tgw-menu"
-            style={{left: position.left, top: position.top, width}}
+            className={`tgw-menu ${trigger ? 'tgw-composer-menu' : ''}`}
+            style={{left: position.left, top: position.top, width, maxWidth: 'calc(100vw - 16px)'}}
             role="menu"
+            aria-label={label}
+            onKeyDown={trigger ? (event) => {
+                if (event.key === 'Tab') {
+                    event.preventDefault();
+                    onClose();
+                    trigger.focus({preventScroll: true});
+                    return;
+                }
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || []);
+                const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+                    : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+                buttons[next]?.focus();
+            } : undefined}
         >
             {entries.map((item, index) => {
                 if (item === 'separator') {
@@ -200,12 +224,14 @@ export function Menu({x, y, items, onClose, width = 220, align = 'left'}: MenuPr
                     <button
                         key={entry.key}
                         type="button"
-                        role="menuitem"
+                        role={trigger && entry.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
+                        aria-checked={trigger ? entry.checked : undefined}
                         disabled={entry.disabled}
                         title={entry.title}
                         className={`tgw-menu-item ${entry.danger ? 'tgw-menu-item-danger' : ''}`}
                         onClick={() => {
                             onClose();
+                            trigger?.focus({preventScroll: true});
                             entry.onClick?.();
                         }}
                     >
@@ -218,6 +244,10 @@ export function Menu({x, y, items, onClose, width = 220, align = 'left'}: MenuPr
         </div>,
         container,
     );
+}
+
+export function isContextMenuKey(event: React.KeyboardEvent): boolean {
+    return event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
 }
 
 export function menuPositionFromEvent(event: {clientX: number; clientY: number}): {x: number; y: number} {

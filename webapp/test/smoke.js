@@ -394,7 +394,10 @@ root.render(React.createElement(TelegramUI));
 
         valueSetter.call(area, '**سلام**\n\n- سرویس داخلی\n- Gitlab');
         area.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
-        document.querySelector('[aria-label="Preview message"]').click();
+        await tick(30);
+        area.select();
+        area.dispatchEvent(new dom.window.MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+        (await waitFor(() => Array.from(document.querySelectorAll('[aria-label="Format selected text"] button')).find((button) => button.textContent === 'Preview message'))).click();
         await tick(40);
         const preview = document.querySelector('[aria-label="Message preview"]');
         ok(preview?.querySelector('strong')?.textContent === 'سلام' && preview.querySelector('ul[dir="auto"] li'), 'preview renders formatted text and an automatically directed list');

@@ -39,11 +39,13 @@ export function QuickChat({channelId}: {channelId: string}) {
         const hasNestedDialog = () => {
             const {ui} = latest.current;
             return ui.imageViewer || ui.modal === 'filePreview' || ui.modal === 'userProfile' || ui.modal === 'scheduledMessages' ||
-                dialog.current?.querySelector('.tgw-composer-image-preview');
+                dialog.current?.querySelector('.tgw-composer-image-preview') || document.querySelector('.tgw-composer-menu');
         };
         const onKey = (event: KeyboardEvent) => {
             if (hasNestedDialog()) return;
             if (event.key === 'Escape') {
+                const schedule = dialog.current?.querySelector('.tgw-schedule-panel');
+                if (schedule?.contains(event.target as Node)) return;
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 close();

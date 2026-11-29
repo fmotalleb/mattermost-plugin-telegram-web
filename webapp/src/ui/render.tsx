@@ -343,10 +343,15 @@ export function renderFallback(message: string, mentionKeys?: Array<{key: string
     return nodes;
 }
 
+const MARKDOWN_LINK_LABEL = String.raw`(?:\\.|[^\\\]])+`;
+const MARKDOWN_LINK_DESTINATION = String.raw`(?:\\.|[^\\)])+`;
+const MARKDOWN_LINK = new RegExp(String.raw`\[(${MARKDOWN_LINK_LABEL})\]\((${MARKDOWN_LINK_DESTINATION})\)`);
+const unescapeLink = (text: string) => text.replace(/\\([\\()[\]])/g, '$1');
+
 function renderInline(text: string, keyPrefix: number, mentionKeys?: Array<{key: string; caseSensitive?: boolean}>): React.ReactNode[] {
     const nodes: React.ReactNode[] = [];
     // Order matters: inline code first so its content is not formatted any further.
-    const pattern = new RegExp('(`[^`]+`)|' + String.raw`(\*\*[^*]+\*\*)|(__[^_]+__)|(~~[^~]+~~)|(\*[^*]+\*)|(\[[^\]]+\]\([^)]+\))|(https?:\/\/[^\s<>()]+)|(@[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)|(${BARE_DOMAIN_SOURCE})`, 'gi');
+    const pattern = new RegExp('(`[^`]+`)|' + String.raw`(\*\*[^*]+\*\*)|(__[^_]+__)|(~~[^~]+~~)|(\*[^*]+\*)|(\[${MARKDOWN_LINK_LABEL}\]\(${MARKDOWN_LINK_DESTINATION}\))|(https?:\/\/[^\s<>()]+)|(@[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*)|(${BARE_DOMAIN_SOURCE})`, 'gi');
     let lastIndex = 0;
     let match: RegExpExecArray | null;
     let index = 0;
@@ -372,9 +377,9 @@ function renderInline(text: string, keyPrefix: number, mentionKeys?: Array<{key:
         } else if (italic) {
             nodes.push(<em key={key}>{italic.slice(1, -1)}</em>);
         } else if (link) {
-            const parts = /\[([^\]]+)\]\(([^)]+)\)/.exec(link)!;
+            const [, label, destination] = MARKDOWN_LINK.exec(link)!;
             nodes.push(
-                <a key={key} href={safeLinkURL(parts[2])} target="_blank" rel="noopener noreferrer">{parts[1]}</a>,
+                <a key={key} href={safeLinkURL(unescapeLink(destination))} target="_blank" rel="noopener noreferrer">{unescapeLink(label)}</a>,
             );
         } else if (url) {
             nodes.push(
