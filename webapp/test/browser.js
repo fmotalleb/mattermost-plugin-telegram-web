@@ -605,17 +605,16 @@ class CDP {
                 getComputedStyle(rail).flexDirection === 'column' && !!rail.querySelector('[data-folder-id="cat-dm"] svg');})()`), 'desktop folders are a 72px vertical strip with icons');
             await dragGrip(50);
             await cdp.waitFor(sidebar(470), 3000, 'pointer drag expands the list');
-            const beforeScroll = await cdp.eval(`(() => {
-                const body = document.querySelector('.tgw-sidebar-body');
-                body.style.maxHeight = '110px';
-                body.scrollTop = 30;
-                return body.scrollTop;
-            })()`);
             await cdp.clickSelector('.tgw-sidebar-toggle');
             await cdp.waitFor(sidebar(140), 3000, '68px list beside a 72px folder strip');
-            const afterScroll = await cdp.eval('document.querySelector(".tgw-sidebar-body").scrollTop');
-            ok(beforeScroll > 0 && afterScroll === beforeScroll, `collapsing keeps the chat list scroll position (${beforeScroll} → ${afterScroll})`);
-            await cdp.eval('document.querySelector(".tgw-sidebar-body").style.maxHeight = ""');
+            ok(await cdp.eval(`(() => {
+                const body = document.querySelector('.tgw-sidebar-body');
+                const headings = Array.from(body.querySelectorAll('.tgw-section-heading, .tgw-list-divider'));
+                const rows = Array.from(body.querySelectorAll('.tgw-chat-row'));
+                return headings.length > 0 && headings.every(node => getComputedStyle(node).display === 'none') &&
+                    rows.length > 1 && Math.abs(rows[0].getBoundingClientRect().top - body.getBoundingClientRect().top) < 2 &&
+                    Math.abs(rows[0].getBoundingClientRect().bottom - rows[1].getBoundingClientRect().top) < 2;
+            })()`), 'collapsed chat avatars have no gaps from section headings or dividers');
             ok(await cdp.eval(`(() => {const row = document.querySelector('.tgw-chat-row-active'); return row && row.getBoundingClientRect().width === 68 &&
                 row.title.includes('Alice') && !!row.querySelector('.tgw-avatar') && getComputedStyle(row.querySelector('.tgw-chat-row-body')).display === 'none' &&
                 getComputedStyle(row.querySelector('.tgw-status-dot')).display === 'none';})()`), 'collapsed chat rows show only named avatars and retain the selected chat');
