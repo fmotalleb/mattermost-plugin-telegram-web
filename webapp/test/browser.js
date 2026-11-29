@@ -11,6 +11,7 @@
  *   TGW_IMAGE_VIEWER_ONLY=1 npm run test:browser   (focused image layout/zoom/pan checks)
  *   TGW_PREVIEW_ONLY=1 npm run test:browser   (Markdown preview and list markers)
  *   TGW_THREAD_TIMES_ONLY=1 npm run test:browser   (thread timestamps and narrow layout)
+ *   TGW_SIDEBAR_ONLY=1 npm run test:browser   (desktop and mobile sidebar layout)
  */
 
 const fs = require('fs');
@@ -587,6 +588,99 @@ class CDP {
 
         const bootErrors = await cdp.eval('window.__pageErrors');
         ok(bootErrors.length === 0, `bundle booted without page errors${bootErrors.length ? ` (${bootErrors[0]})` : ''}`);
+
+        if (process.env.TGW_SIDEBAR_ONLY) {
+            const viewport = (width) => cdp.send('Emulation.setDeviceMetricsOverride', {width, height: 840, deviceScaleFactor: 1, mobile: false});
+            const grip = '.tgw-sidebar-grip';
+            const sidebar = (width) => `document.querySelector('.tgw-sidebar')?.getBoundingClientRect().width === ${width}`;
+            const key = (key, code, modifiers = 0) => cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key, code, modifiers});
+            const dragGrip = async (delta) => {
+                const {x, y} = await cdp.eval(`(() => {const r = document.querySelector('${grip}').getBoundingClientRect(); return {x:r.x + r.width / 2, y:r.y + 180};})()`);
+                await cdp.send('Input.dispatchMouseEvent', {type: 'mousePressed', button: 'left', buttons: 1, x, y, clickCount: 1});
+                await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', button: 'left', buttons: 1, x: x + delta, y});
+                await cdp.send('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'left', buttons: 0, x: x + delta, y, clickCount: 1});
+            };
+            ok(await cdp.eval(sidebar(420)), 'desktop starts at 420px');
+            ok(await cdp.eval(`(() => {const rail = document.querySelector('.tgw-folders'); return rail.clientWidth === 71 &&
+                getComputedStyle(rail).flexDirection === 'column' && !!rail.querySelector('[data-folder-id="cat-dm"] svg');})()`), 'desktop folders are a 72px vertical strip with icons');
+            await dragGrip(50);
+            await cdp.waitFor(sidebar(470), 3000, 'pointer drag expands the list');
+            const beforeScroll = await cdp.eval(`(() => {
+                const body = document.querySelector('.tgw-sidebar-body');
+                body.style.maxHeight = '110px';
+                body.scrollTop = 30;
+                return body.scrollTop;
+            })()`);
+            await cdp.clickSelector('.tgw-sidebar-toggle');
+            await cdp.waitFor(sidebar(140), 3000, '68px list beside a 72px folder strip');
+            const afterScroll = await cdp.eval('document.querySelector(".tgw-sidebar-body").scrollTop');
+            ok(beforeScroll > 0 && afterScroll === beforeScroll, `collapsing keeps the chat list scroll position (${beforeScroll} → ${afterScroll})`);
+            await cdp.eval('document.querySelector(".tgw-sidebar-body").style.maxHeight = ""');
+            ok(await cdp.eval(`(() => {const row = document.querySelector('.tgw-chat-row-active'); return row && row.getBoundingClientRect().width === 68 &&
+                row.title.includes('Alice') && !!row.querySelector('.tgw-avatar') && getComputedStyle(row.querySelector('.tgw-chat-row-body')).display === 'none' &&
+                getComputedStyle(row.querySelector('.tgw-status-dot')).display === 'none';})()`), 'collapsed chat rows show only named avatars and retain the selected chat');
+
+            await cdp.eval(`(() => {const row = document.querySelector('.tgw-chat-row-active'); row.dispatchEvent(
+                new MouseEvent('auxclick', {button: 1, bubbles: true, cancelable: true}));})()`);
+            await cdp.waitFor('!!document.querySelector(".tgw-quick-dialog")', 3000, 'Quick Chat from collapsed sidebar');
+            await cdp.clickSelector('.tgw-quick-close');
+            await cdp.waitFor('!document.querySelector(".tgw-quick-dialog")', 3000, 'Quick Chat closes');
+            await cdp.send('Page.reload', {});
+            await cdp.waitFor(sidebar(140), 20000, 'collapsed layout restored after reload');
+            await cdp.clickSelector('[aria-label="Search chats"]');
+            await cdp.waitFor(`${sidebar(470)} && document.activeElement.matches('.tgw-search input')`, 3000, 'search expands and restores saved width');
+            await cdp.eval(`document.querySelector('${grip}').focus()`);
+            await key('ArrowLeft', 'ArrowLeft');
+            await cdp.waitFor(sidebar(454), 3000, 'keyboard arrows resize the list');
+            await key('Enter', 'Enter');
+            await cdp.waitFor(sidebar(140), 3000, 'Enter collapses the list');
+            await key('k', 'KeyK', 2);
+            await cdp.waitFor(`${sidebar(454)} && document.activeElement.matches('.tgw-search input')`, 3000, 'Ctrl+K expands and focuses Search');
+            await dragGrip(-200);
+            await cdp.waitFor(sidebar(140), 3000, 'dragging below the threshold snaps to avatars');
+
+            await viewport(390);
+            await cdp.waitFor('!!document.querySelector(".tgw-shell-mobile")', 3000, 'mobile layout');
+            if (await cdp.eval('!!document.querySelector(".tgw-shell-chat-open")')) await cdp.clickSelector('.tgw-back-button');
+            ok(await cdp.eval(`${sidebar(390)} && !document.querySelector('${grip}') &&
+                getComputedStyle(document.querySelector('.tgw-folders')).flexDirection === 'row'`), 'mobile keeps a full-width list and horizontal folder navigation');
+            await viewport(1440);
+            await cdp.waitFor(sidebar(140), 3000, 'desktop mode restored after mobile');
+            await cdp.clickSelector('.tgw-sidebar-toggle');
+            await cdp.waitFor(sidebar(454), 3000, 'chevron restores the expanded width before collapse');
+
+            await viewport(960);
+            await cdp.waitFor(sidebar(432), 3000, 'viewport clamps saved width');
+            await cdp.clickSelector('.tgw-chat-header-main');
+            await cdp.waitFor(sidebar(360), 5000, 'open information panel reserves space for conversation');
+            await cdp.clickSelector('.tgw-info-panel [title="Close"]');
+            await cdp.waitFor(sidebar(432), 3000, 'closing the panel restores available width');
+            await cdp.eval(`(() => {
+                const reply = {...posts.p1, id: 'sidebar-test-reply', root_id: 'p1', create_at: Date.now(), message: 'Sidebar test reply'};
+                window.__wsHandlers.posted({data: {post: JSON.stringify(reply)}});
+            })()`);
+            const thread = '[data-post-id="p1"] .tgw-thread-link';
+            await cdp.waitFor(`!!document.querySelector('${thread}')`, 5000, 'thread link');
+            await cdp.eval(`document.querySelector('${thread}').click()`);
+            await cdp.waitFor('!!document.querySelector(".tgw-thread-panel")', 5000, 'thread panel opens');
+            await cdp.waitFor(sidebar(360), 5000, 'open thread reserves space for conversation');
+            await viewport(1440);
+            await cdp.waitFor(sidebar(454), 3000, 'larger window restores saved width');
+            await cdp.eval(`(() => {
+                const categories = state.entities.channelCategories;
+                categories.byId = {...categories.byId, 'cat-work': {...categories.byId['cat-work'], display_name: 'پروژه‌های برنامه‌ریزی تیم'}};
+                store.dispatch({type: 'TEST_RENAME_CATEGORY'});
+            })()`);
+            await cdp.waitFor(`document.querySelector('[data-folder-id="cat-work"] .tgw-folder-label')?.textContent === 'پروژه‌های برنامه‌ریزی تیم'`, 3000, 'Persian folder name');
+            ok(await cdp.eval(`(() => {
+                const label = document.querySelector('[data-folder-id="cat-work"] .tgw-folder-label');
+                return getComputedStyle(label).direction === 'rtl' && label.scrollWidth > label.clientWidth &&
+                    label.getBoundingClientRect().right <= document.querySelector('.tgw-folders').getBoundingClientRect().right;
+            })()`), 'long Persian folder labels truncate inside the folder strip');
+            ok((await cdp.eval('window.__pageErrors')).length === 0, 'sidebar interactions produce no browser errors');
+            report('SIDEBAR BROWSER TEST');
+            return;
+        }
 
         if (process.env.TGW_THREAD_TIMES_ONLY) {
             await cdp.eval(`(() => {
@@ -1213,6 +1307,8 @@ class CDP {
             await cdp.send('Emulation.setDeviceMetricsOverride', {width, height: 700, deviceScaleFactor: 1, mobile: false});
             await cdp.eval('document.querySelector(".tgw-chat-row").click()');
             await cdp.waitFor('document.querySelector(".tgw-composer textarea")?.getBoundingClientRect().width > 0', 3000, 'visible composer');
+            // Let the fixture finish its two focus grabs after the route change.
+            await sleep(100);
             ok(await composerRowFits(), `composer controls fit on one row at ${width}px`);
             const area = '.tgw-composer textarea';
             const initialHeight = await cdp.eval(`document.querySelector('${area}').clientHeight`);

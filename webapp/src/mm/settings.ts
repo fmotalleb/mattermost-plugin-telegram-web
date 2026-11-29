@@ -63,6 +63,8 @@ export interface PluginSettings {
     /** Order of the folder's category tabs after drag-reordering (category ids). Persisted like
         every other setting: the Mattermost user preference + a localStorage mirror. */
     tabOrder: string[];
+    /** Icon choices keyed by Mattermost custom category ID. */
+    folderIcons: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -82,6 +84,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     glassyMode: true,
     jalali: true,
     tabOrder: [],
+    folderIcons: {},
 };
 
 const listeners = new Set<() => void>();

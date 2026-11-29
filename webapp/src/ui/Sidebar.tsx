@@ -1,6 +1,7 @@
 // Left column: header (menu + search), folders, chat list and the user panel.
 
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {api} from '../mm/api';
 import {searchEmoji} from '../mm/emoji';
 import {
@@ -32,6 +33,9 @@ import {clearComposerDraft, selectChannelDrafts, subscribeSyncedDraftDeletion} f
 import {useTodoCounts} from '../mm/todos';
 import {updateSettings} from '../mm/settings';
 import {ChatList} from './ChatList';
+import {folderIcon} from './FolderIcons';
+import {overlayRoot} from './portal';
+import {FOLDER_WIDTH, SidebarDivider, useSidebarSize} from './SidebarSize';
 import {useTg} from './context';
 import {Menu, menuPositionFromElement} from './menu';
 import type {MenuEntry} from './menu';
@@ -196,7 +200,14 @@ function getStatusOf(userId: string): string {
 }
 
 export function Sidebar() {
-    const {ui, actions, tabs, timeFormat, settings, me} = useTg();
+    const userId = useSelector(getMyId);
+    return <SidebarContents key={userId} myId={userId}/>;
+}
+
+function SidebarContents({myId}: {myId: string}) {
+    const {ui, actions, tabs, timeFormat, settings, me, isMobile} = useTg();
+    const size = useSidebarSize(myId, isMobile, settings.folderTabs);
+    const [avatarLabel, setAvatarLabel] = useState<{name: string; x: number; y: number} | null>(null);
     const chats = useSelector((state) => getTabChats(state, ui.activeTabId));
     const allChats = useSelector(getAllChats);
     const favoriteTab = tabs.find((entry) => entry.kind === 'category' && entry.type === 'favorites');
@@ -212,7 +223,6 @@ export function Sidebar() {
     const [tabDrag, setTabDrag] = useState<string | null>(null);
     const [tabOver, setTabOver] = useState<string | null>(null);
     const contacts = useSelector(getContacts);
-    const myId = useSelector(getMyId);
     const myStatus = useSelector((state) => getStatus(state, myId));
     const teams = useSelector(teamsSelector);
     const currentTeamId = useSelector(getCurrentTeamId);
@@ -278,6 +288,16 @@ export function Sidebar() {
     }, [draftEntries, chats]);
     const visibleChats = tab?.kind === 'todos' ? todoChats : tab?.kind === 'drafts' ? draftChats : chats;
     const isSearching = ui.search.trim().length > 0;
+    const showSearch = isSearching && !size.compact;
+
+    const focusSearch = () => {
+        if (searchRef.current) {
+            searchRef.current.focus();
+        } else {
+            size.expand();
+            requestAnimationFrame(() => searchRef.current?.focus());
+        }
+    };
 
     useEffect(() => {
         if (ui.activeTabId === '__drafts' && !draftEntries.length) actions.setTab('__all');
@@ -310,12 +330,14 @@ export function Sidebar() {
         const onKey = (event: KeyboardEvent) => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
                 event.preventDefault();
-                searchRef.current?.focus();
+                focusSearch();
             }
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
-    }, []);
+    }, [focusSearch]);
+
+    useEffect(() => { setAvatarLabel(null); }, [size.compact, ui.activeTabId]);
 
     const teamItems = useMemo(() => {
         const items: MenuEntry[] = [];
@@ -505,53 +527,65 @@ export function Sidebar() {
     };
 
     return (
-        <aside className="tgw-sidebar">
-            <header className="tgw-sidebar-header">
-                <button type="button" className="tgw-icon-button tgw-menu-button" ref={menuButtonRef} onClick={openMainMenu} title="Menu">
+        <aside ref={size.sidebar}
+            className={`tgw-sidebar ${settings.folderTabs ? 'tgw-sidebar-with-folders' : ''} ${size.compact ? 'tgw-sidebar-avatars' : ''}`}
+            style={!isMobile ? {'--tgw-sidebar-width': size.totalWidth + 'px', '--tgw-folder-width': FOLDER_WIDTH + 'px'} as React.CSSProperties : undefined}>
+            <div className="tgw-sidebar-menu">
+                <button type="button" className="tgw-icon-button tgw-menu-button" ref={menuButtonRef} onClick={openMainMenu} title="Menu" aria-label="Menu">
                     <IconMenu size={24}/>
                 </button>
-                <div className="tgw-search">
-                    <IconSearch size={20} className="tgw-search-icon"/>
-                    <input
-                        ref={searchRef}
-                        value={ui.search}
-                        onChange={(event) => actions.setUI({search: event.target.value})}
-                        onKeyDown={(event) => {
-                            // Enter promotes the narrow sidebar results to the wide all-messages
-                            // panel in the main pane, like Mattermost's search.
-                            if (event.key === 'Enter' && ui.search.trim()) {
-                                event.preventDefault();
-                                actions.setUI({searchOpen: true, mobilePane: 'chat'});
-                            }
-                        }}
-                        placeholder="Search"
-                        spellCheck={false}
-                    />
-                    {isSearching && (
-                        <button type="button" className="tgw-search-clear" onClick={() => actions.setUI({search: ''})} title="Clear">
-                            ×
-                        </button>
-                    )}
-                </div>
-                <button type="button" className="tgw-icon-button" onClick={actions.disableUI} title="Switch to Mattermost UI" aria-label="Switch to Mattermost UI">
-                    <IconMattermost size={22}/>
-                </button>
+            </div>
+            <header className="tgw-sidebar-header">
+                {size.compact ? <button type="button" className="tgw-icon-button" aria-label="Search chats" title="Search chats" onClick={focusSearch}>
+                    <IconSearch size={20}/>
+                </button> : <>
+                    <div className="tgw-search">
+                        <IconSearch size={20} className="tgw-search-icon"/>
+                        <input
+                            ref={searchRef}
+                            value={ui.search}
+                            onChange={(event) => actions.setUI({search: event.target.value})}
+                            onKeyDown={(event) => {
+                                // Enter promotes the narrow sidebar results to the wide all-messages
+                                // panel in the main pane, like Mattermost's search.
+                                if (event.key === 'Enter' && ui.search.trim()) {
+                                    event.preventDefault();
+                                    actions.setUI({searchOpen: true, mobilePane: 'chat'});
+                                }
+                            }}
+                            placeholder="Search"
+                            spellCheck={false}
+                        />
+                        {isSearching && (
+                            <button type="button" className="tgw-search-clear" onClick={() => actions.setUI({search: ''})} title="Clear">
+                                ×
+                            </button>
+                        )}
+                    </div>
+                    <button type="button" className="tgw-icon-button" onClick={actions.disableUI} title="Switch to Mattermost UI" aria-label="Switch to Mattermost UI">
+                        <IconMattermost size={22}/>
+                    </button>
+                </>}
             </header>
 
-            {!isSearching && settings.folderTabs && folderTabs.length > 1 && (
-                <nav className="tgw-folders">
+            {settings.folderTabs && !(isMobile && showSearch) && (
+                <nav className="tgw-folders" aria-label="Chat folders">
                     {folderTabs.map((entry) => {
                         const unread = tabUnread[entry.id] || 0;
                         const tabChats = settings.quietUnreadCounts ? getTabChats(getState(), entry.id) : [];
                         const priorityUnread = tabChats.reduce((sum, chat) => sum + (chat.type === 'D' ? chat.unread : chat.mentions), 0);
                         const otherUnread = tabChats.some((chat) => chat.type !== 'D' && (chat.unread > 0 || chat.manuallyUnread));
                         const isCategory = entry.kind === 'category';
+                        const Icon = folderIcon(entry, settings.folderIcons?.[entry.id]);
                         return (
                             <button
                                 type="button"
                                 key={entry.id}
+                                title={entry.label + ' folder'}
+                                data-folder-id={entry.id}
+                                aria-current={entry.id === tab?.id ? 'true' : undefined}
                                 draggable={isCategory}
-                                className={`tgw-folder${entry.id === ui.activeTabId ? ' tgw-folder-active' : ''}${tabDrag === entry.id ? ' tgw-folder-dragging' : ''}${tabOver === entry.id ? ' tgw-folder-dragover' : ''}`}
+                                className={`tgw-folder${entry.id === tab?.id ? ' tgw-folder-active' : ''}${tabDrag === entry.id ? ' tgw-folder-dragging' : ''}${tabOver === entry.id ? ' tgw-folder-dragover' : ''}`}
                                 onClick={() => actions.setTab(entry.id)}
                                 // Category tabs reorder by dragging. The order is stored like any
                                 // other setting (user preference + localStorage mirror), while
@@ -590,7 +624,9 @@ export function Sidebar() {
                                     const categoryIds = folderTabs.filter((tab) => tab.kind === 'category').map((tab) => tab.id);
                                     const without = categoryIds.filter((id) => id !== dragged);
                                     const at = without.indexOf(entry.id);
-                                    without.splice(at === -1 ? without.length : at, 0, dragged);
+                                    const rect = event.currentTarget.getBoundingClientRect();
+                                    const after = isMobile ? event.clientX > rect.left + rect.width / 2 : event.clientY > rect.top + rect.height / 2;
+                                    without.splice(at + (after ? 1 : 0), 0, dragged);
                                     updateSettings({tabOrder: without});
                                 }}
                                 onDragEnd={() => {
@@ -598,23 +634,34 @@ export function Sidebar() {
                                     setTabOver(null);
                                 }}
                             >
-                                {entry.label}
-                                {entry.kind === 'todos' ? (
-                                    openTodos > 0 && <span className="tgw-folder-badge" aria-label={`${openTodos} open tasks`}>{openTodos > 99 ? '99+' : openTodos}</span>
-                                ) : settings.quietUnreadCounts ? (
-                                    <>
-                                        {priorityUnread > 0 && <span className="tgw-folder-badge">{priorityUnread > 99 ? '99+' : priorityUnread}</span>}
-                                        {otherUnread && <span className="tgw-folder-dot" aria-label="Other unread messages"/>}
-                                    </>
-                                ) : unread > 0 && <span className="tgw-folder-badge">{unread > 99 ? '99+' : unread}</span>}
+                                <span className="tgw-folder-label" dir="auto">{entry.label}</span>
+                                <span className="tgw-folder-icon">
+                                    <Icon size={23}/>
+                                    {entry.kind === 'todos' ? (
+                                        openTodos > 0 && <span className="tgw-folder-badge" aria-label={`${openTodos} open tasks`}>{openTodos > 99 ? '99+' : openTodos}</span>
+                                    ) : settings.quietUnreadCounts ? (
+                                        <>
+                                            {priorityUnread > 0 && <span className="tgw-folder-badge">{priorityUnread > 99 ? '99+' : priorityUnread}</span>}
+                                            {otherUnread && <span className="tgw-folder-dot" aria-label="Other unread messages"/>}
+                                        </>
+                                    ) : unread > 0 && <span className="tgw-folder-badge">{unread > 99 ? '99+' : unread}</span>}
+                                </span>
                             </button>
                         );
                     })}
                 </nav>
             )}
 
-            <div className="tgw-sidebar-body">
-                {isSearching ? (
+            <div id="tgw-sidebar-body" className="tgw-sidebar-body" onScroll={() => { if (avatarLabel) setAvatarLabel(null); }}
+                onFocus={(event) => {
+                    const row = (event.target as HTMLElement).closest<HTMLElement>('.tgw-chat-row');
+                    if (!size.compact || !row?.matches(':focus-visible')) return;
+                    const name = row.getAttribute('aria-label');
+                    const rect = row.getBoundingClientRect();
+                    if (name) setAvatarLabel({name, x: rect.right + 8, y: rect.top + rect.height / 2});
+                }}
+                onBlur={() => { if (avatarLabel) setAvatarLabel(null); }}>
+                {showSearch ? (
                     <SearchResults term={ui.search} onContextMenu={contextMenuForChat}/>
                 ) : tab?.kind === 'contacts' ? (
                     <>
@@ -625,9 +672,11 @@ export function Sidebar() {
                                     type="button"
                                     key={user.id}
                                     className="tgw-chat-row"
+                                    title={size.compact ? displayName(user) : undefined}
+                                    aria-label={size.compact ? displayName(user) : undefined}
                                     onClick={() => actions.openModal('newContact', {userId: user.id})}
                                 >
-                                    <Avatar userId={user.id} name={displayName(user)} size={54}/>
+                                    <Avatar userId={user.id} name={displayName(user)} size={54} previewProfile={!size.compact}/>
                                     <span className="tgw-chat-row-body">
                                         <span className="tgw-chat-row-top">
                                             <span className="tgw-chat-row-title">{displayName(user)}</span>
@@ -643,6 +692,7 @@ export function Sidebar() {
                 ) : (
                     <ChatList
                         chats={visibleChats}
+                        avatarOnly={size.compact}
                         sectionTitle={tab?.kind !== 'all' ? tab?.label : undefined}
                         onMarkSectionRead={markSectionRead}
                         sectionActionLabel={tab?.kind === 'drafts' ? 'Remove all drafts' : undefined}
@@ -661,8 +711,9 @@ export function Sidebar() {
             </div>
 
             <footer className="tgw-user-panel">
-                <button type="button" className="tgw-user-button" ref={userButtonRef} onClick={openUserMenu}>
-                    <Avatar userId={myId} name={me ? displayName(me) : ''} size={40} status={myStatus} showStatus/>
+                <button type="button" className="tgw-user-button" ref={userButtonRef} onClick={openUserMenu} aria-label="Account menu" title="Account menu">
+                    <Avatar userId={myId} name={me ? displayName(me) : ''} size={40} status={myStatus} showStatus
+                        previewProfile={!size.compact && (isMobile || !settings.folderTabs)}/>
                     <span className="tgw-user-panel-info">
                         <span className="tgw-user-panel-name">{me ? displayName(me) : 'Me'}</span>
                         <span className="tgw-user-panel-status">{statusLabel(myStatus, 0, timeFormat)}</span>
@@ -671,6 +722,10 @@ export function Sidebar() {
                 </button>
             </footer>
 
+            {!isMobile && <SidebarDivider {...size}/>}
+            {size.compact && avatarLabel && createPortal(
+                <span className="tgw-chat-avatar-label" aria-hidden="true" dir="auto" style={{left: avatarLabel.x, top: avatarLabel.y}}>{avatarLabel.name}</span>, overlayRoot(),
+            )}
             {menu && <Menu x={menu.x} y={menu.y} items={menu.items} align={menu.align} onClose={() => setMenu(null)}/>}
         </aside>
     );

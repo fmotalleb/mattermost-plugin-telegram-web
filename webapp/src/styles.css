@@ -250,23 +250,88 @@
 /* ------------------------------------------------------------------ sidebar */
 
 .tgw-sidebar {
-    display: flex;
-    flex-direction: column;
-    width: 420px;
-    min-width: 320px;
-    max-width: 45vw;
+    display: grid;
+    grid-template: "menu search" auto "body body" minmax(0, 1fr) "account account" auto / 48px minmax(0, 1fr);
+    width: var(--tgw-sidebar-width, 420px);
+    min-width: 0;
+    flex: none;
     background: var(--tgw-sidebar);
-    border-right: 1px solid var(--tgw-border);
     position: relative;
 }
 
+.tgw-sidebar::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 0 auto;
+    border-right: 1px solid var(--tgw-border);
+    pointer-events: none;
+}
+
+.tgw-shell:not(.tgw-shell-mobile) .tgw-sidebar-with-folders {
+    grid-template: "menu search" auto "folders body" minmax(0, 1fr) "account body" auto / var(--tgw-folder-width, 72px) minmax(0, 1fr);
+}
+
+.tgw-sidebar-menu {
+    grid-area: menu;
+    display: grid;
+    place-items: center;
+    height: 56px;
+}
+
 .tgw-sidebar-header {
+    grid-area: search;
     display: flex;
     align-items: center;
     gap: 6px;
     padding: 8px 12px;
     height: 56px;
     flex: 0 0 auto;
+}
+
+.tgw-sidebar-divider {
+    position: absolute;
+    inset: 0 -5px 0 auto;
+    width: 10px;
+    z-index: 5;
+    pointer-events: none;
+}
+
+.tgw-sidebar-grip {
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: col-resize;
+    pointer-events: auto;
+}
+
+.tgw-sidebar-grip:hover,
+.tgw-sidebar-grip:focus-visible {
+    background: linear-gradient(90deg, transparent 40%, var(--tgw-accent) 40% 60%, transparent 60%);
+    outline-offset: -2px;
+}
+
+.tgw-sidebar-toggle {
+    position: absolute;
+    inset: 19px auto auto -3px;
+    display: grid;
+    place-items: center;
+    width: 19px;
+    height: 23px;
+    padding: 0;
+    border: 1px solid var(--tgw-border-strong);
+    border-radius: 6px;
+    background: var(--tgw-bg);
+    color: var(--tgw-text-secondary);
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.tgw-sidebar-toggle:hover {
+    color: var(--tgw-link);
+}
+
+.tgw-sidebar-toggle[aria-expanded="false"] svg {
+    transform: rotate(180deg);
 }
 
 .tgw-search {
@@ -350,32 +415,69 @@
 }
 
 .tgw-folders {
+    grid-area: folders;
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 0 8px 6px;
+    padding: 4px 8px 6px;
     overflow-x: auto;
-    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.tgw-shell:not(.tgw-shell-mobile) .tgw-sidebar-with-folders > :is(.tgw-sidebar-menu, .tgw-folders, .tgw-user-panel) {
+    border-inline-end: 1px solid var(--tgw-border);
+    background: var(--tgw-bg-secondary);
+}
+
+.tgw-shell:not(.tgw-shell-mobile) .tgw-folders {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 4px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
 }
 
 .tgw-folder {
+    display: flex;
+    flex: none;
+    align-items: center;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
     border: none;
     background: transparent;
     color: var(--tgw-text-secondary);
-    font-size: 13px;
-    font-weight: 500;
-    padding: 6px 10px;
-    border-radius: 14px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 8px 4px;
+    border-radius: 8px;
     cursor: pointer;
-    white-space: nowrap;
     font-family: inherit;
+}
+
+.tgw-folder-icon {
+    position: relative;
+    order: -1;
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 25px;
+}
+
+.tgw-folder-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .tgw-folder:hover {
     background: var(--tgw-hover);
 }
 
-.tgw-folder-active {
+.tgw-folder-active,
+.tgw-folder-active:hover {
     color: var(--tgw-link);
     background: var(--tgw-accent-soft);
 }
@@ -389,28 +491,28 @@
     box-shadow: inset 0 0 0 2px var(--tgw-accent);
 }
 
-/* Unread message tally inside a folder tab: same palette as the chat row badges, small enough
-   to sit next to the label without stretching the pill row. */
 .tgw-folder-badge {
+    position: absolute;
+    top: -3px;
+    left: 26px;
     display: inline-block;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    margin-left: 6px;
-    border-radius: 9px;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    border-radius: 8px;
     background: var(--tgw-accent);
     color: #ffffff;
-    font-size: 11px;
+    font-size: 9px;
     font-weight: 600;
-    line-height: 18px;
+    line-height: 15px;
     text-align: center;
-    vertical-align: middle;
 }
 
 .tgw-sidebar-body {
-    flex: 1;
+    grid-area: body;
     overflow-y: auto;
     overflow-x: hidden;
+    overflow-anchor: none;
     padding-bottom: 8px;
 }
 
@@ -456,6 +558,9 @@
 }
 
 .tgw-folder-dot {
+    position: absolute;
+    right: 0;
+    bottom: 1px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -817,7 +922,7 @@
 /* ------------------------------------------------------------------ user panel */
 
 .tgw-user-panel {
-    flex: 0 0 auto;
+    grid-area: account;
     border-top: 1px solid var(--tgw-border);
     padding: 6px 8px;
 }
@@ -864,6 +969,63 @@
 .tgw-user-panel-gear {
     color: var(--tgw-text-tertiary);
 }
+
+.tgw-shell:not(.tgw-shell-mobile) .tgw-sidebar-with-folders .tgw-user-button,
+.tgw-sidebar-avatars .tgw-user-button {
+    justify-content: center;
+    padding-inline: 0;
+}
+
+.tgw-shell:not(.tgw-shell-mobile) .tgw-sidebar-with-folders :is(.tgw-user-panel-info, .tgw-user-panel-gear),
+.tgw-sidebar-avatars :is(.tgw-user-panel-info, .tgw-user-panel-gear) {
+    display: none;
+}
+
+.tgw-sidebar-avatars .tgw-sidebar-header {
+    justify-content: center;
+    padding-inline: 0;
+}
+
+.tgw-sidebar-avatars:not(.tgw-sidebar-with-folders) {
+    grid-template: "menu" auto "search" auto "body" minmax(0, 1fr) "account" auto / minmax(0, 1fr);
+}
+
+.tgw-sidebar-avatars:not(.tgw-sidebar-with-folders) :is(.tgw-sidebar-menu, .tgw-sidebar-header) {
+    height: 38px;
+    padding-block: 0;
+}
+
+.tgw-sidebar-avatars :is(.tgw-chat-row-body, .tgw-status-dot, .tgw-todo-badge, .tgw-empty-list) {
+    display: none;
+}
+
+/* Retain section spacing so collapsing the same list preserves the reading position. */
+.tgw-sidebar-avatars :is(.tgw-section-title, .tgw-section-heading, .tgw-list-divider) {
+    visibility: hidden;
+}
+
+.tgw-sidebar-body .tgw-section-heading { min-height: 32px; }
+.tgw-sidebar-body .tgw-section-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.tgw-chat-avatar-label {
+    position: fixed;
+    z-index: 900;
+    transform: translateY(-50%);
+    padding: 6px 10px;
+    border: 1px solid var(--tgw-border);
+    border-radius: 8px;
+    background: var(--tgw-bg);
+    color: var(--tgw-text);
+    box-shadow: var(--tgw-shadow-strong);
+    font-size: 13px;
+    max-width: 240px;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+
+.tgw-folder-icon-settings { display: grid; gap: 8px; }
+.tgw-folder-icon-settings .tgw-folder-icon-field { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
+.tgw-folder-icon-field .tgw-input { min-width: 0; }
 
 /* ------------------------------------------------------------------ chat view */
 
@@ -3784,9 +3946,6 @@
 /* ------------------------------------------------------------------ responsive */
 
 @media (max-width: 1100px) {
-    .tgw-sidebar {
-        width: 340px;
-    }
     .tgw-info-panel,
     .tgw-files-panel,
     .tgw-thread-panel {
@@ -3799,7 +3958,17 @@
         width: 100%;
         max-width: none;
         min-width: 0;
-        border-right: none;
+    }
+
+    .tgw-shell-mobile .tgw-sidebar::after { content: none; }
+    .tgw-shell-mobile .tgw-sidebar-with-folders {
+        grid-template-areas: "menu search" "folders folders" "body body" "account account";
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+    }
+
+    .tgw-shell-mobile .tgw-folder {
+        min-width: 62px;
+        max-width: 104px;
     }
 
     .tgw-shell-mobile .tgw-chat {
@@ -3910,6 +4079,11 @@
 .tgw-root.tgw-compact .tgw-chat-row {
     padding-top: 5px;
     padding-bottom: 5px;
+}
+
+.tgw-root .tgw-sidebar-avatars .tgw-chat-row {
+    justify-content: center;
+    padding-inline: 0;
 }
 
 .tgw-root.tgw-compact .tgw-chat-row-title {

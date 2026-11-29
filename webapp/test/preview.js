@@ -13,8 +13,11 @@ const fs = require('fs');
 const path = require('path');
 
 const {
-    React, ReactDOM: ReactDOMClient, container, ids, posts, users, tick,
+    dom, React, ReactDOM: ReactDOMClient, container, ids, posts, users, tick,
 } = require('./harness');
+
+// Match the desktop viewport used to capture the published screenshots.
+dom.window.innerWidth = 1440;
 
 // The fixture's users have a `last_picture_update`, which makes the avatar component point an <img>
 // at a server that does not exist here. Dropping it makes the avatars fall back to their initials.

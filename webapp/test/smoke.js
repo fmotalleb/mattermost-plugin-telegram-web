@@ -193,6 +193,30 @@ root.render(React.createElement(TelegramUI));
         ok(folderLabels().join(',') === defaultTabOrder, 'clearing the saved order restores the default tab order');
     }
 
+    console.log('== custom folder icons ==');
+    const workFolderIcon = () => document.querySelector('[data-folder-id="cat-work"] .tgw-folder-icon path')?.getAttribute('d');
+    const defaultFolderIcon = workFolderIcon();
+    const directFolderIcon = document.querySelector('[data-folder-id="cat-dm"] svg path')?.getAttribute('d');
+    ok(!!defaultFolderIcon && !!directFolderIcon && defaultFolderIcon !== directFolderIcon, 'custom and direct folders use distinct icons');
+    document.querySelector('.tgw-menu-button').click();
+    (await waitFor(() => Array.from(document.querySelectorAll('.tgw-menu-item')).find((node) => node.textContent === 'Settings'))).click();
+    const iconChooser = await waitFor(() => document.querySelector('select[aria-label="Work stuff folder icon"]'));
+    iconChooser.value = 'heart';
+    iconChooser.dispatchEvent(new dom.window.Event('change', {bubbles: true}));
+    await waitFor(() => getSettings().folderIcons['cat-work'] === 'heart');
+    await waitFor(() => payloads.some((entry) => entry.path === '/users/me/preferences' &&
+        Array.isArray(entry.body) && entry.body.some((pref) => pref.name === 'settings' && JSON.parse(pref.value).folderIcons?.['cat-work'] === 'heart')));
+    const chosenIcon = workFolderIcon();
+    const previousCategories = state.entities.channelCategories.byId;
+    state.entities.channelCategories.byId = {...previousCategories, 'cat-work': {...previousCategories['cat-work'], display_name: 'پروژه‌ها'}};
+    notifyStoreChange();
+    await waitFor(() => folderBtn('پروژه‌ها'));
+    ok(chosenIcon && chosenIcon !== defaultFolderIcon && workFolderIcon() === chosenIcon, 'a saved folder icon survives renaming the category');
+    state.entities.channelCategories.byId = previousCategories;
+    notifyStoreChange();
+    document.querySelector('.tgw-modal [title="Close"]').click();
+    updateSettings({folderIcons: {}});
+
     // One status dot per avatar, overlaying the circle; an online peer must not gain a second,
     // row-level dot next to the avatar's own badge.
     console.log('== status dots ==');

@@ -16,6 +16,7 @@ import {useTg} from './context';
 import {PDFPreview} from './PDFPreview';
 import {overlayRoot} from './portal';
 import {Avatar, IconClose, IconDownload} from './primitives';
+import {customFolderIcon, folderIconChoices} from './FolderIcons';
 
 export function ModalShell({title, children, footer, width = 460, onClose, manageFocus = false}: {title: string; children: React.ReactNode; footer?: React.ReactNode; width?: number; onClose: () => void; manageFocus?: boolean}) {
     const dialog = useRef<HTMLDivElement>(null);
@@ -143,7 +144,8 @@ function MemberPicker({selected, onChange, exclude, placeholder}: {selected: str
 }
 
 export function SettingsModal() {
-    const {actions, settings} = useTg();
+    const {actions, settings, tabs} = useTg();
+    const customFolders = tabs.filter((tab) => tab.type === 'custom');
     return (
         <ModalShell title="Settings" onClose={actions.closeModal} width={480}>
             <div className="tgw-settings">
@@ -234,6 +236,20 @@ export function SettingsModal() {
                         <input type="checkbox" checked={settings.folderTabs} onChange={(event) => updateSettings({folderTabs: event.target.checked})}/>
                         <span>Show folders (Mattermost categories)</span>
                     </label>
+                    {customFolders.length > 0 && <div className="tgw-folder-icon-settings">
+                        <div className="tgw-settings-label">Folder icons</div>
+                        {customFolders.map((folder) => {
+                            const {Icon, id} = customFolderIcon(settings.folderIcons?.[folder.id]);
+                            return <label key={folder.id} className="tgw-field tgw-folder-icon-field">
+                                <span dir="auto">{folder.label}</span>
+                                <Icon size={20}/>
+                                <select className="tgw-input" aria-label={folder.label + ' folder icon'} value={id} onChange={(event) =>
+                                    updateSettings({folderIcons: {...settings.folderIcons, [folder.id]: event.target.value}})}>
+                                    {folderIconChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+                                </select>
+                            </label>;
+                        })}
+                    </div>}
                     <label className="tgw-field tgw-field-check">
                         <input type="checkbox" checked={settings.jalali} onChange={(event) => updateSettings({jalali: event.target.checked})}/>
                         <span>Jalali (Solar Hijri) dates</span>

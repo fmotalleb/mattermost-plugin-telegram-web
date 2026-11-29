@@ -47,10 +47,18 @@ export const IconMattermost = ({size = 24}: IconProps) => (
 );
 export const IconNewChat = make('M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2Zm-7 9h-2v2H9v-2H7V9h2V7h2v2h2Z', {filled: true});
 export const IconSend = make('M2.5 21 23 12 2.5 3v7l13 2-13 2v7Z', {filled: true});
+export const IconPaperPlane = make('m3 10 18-7-7 18-3-8-8-3Zm8 3L21 3');
+export const IconHeart = make('M12 20s-8.5-4.9-8.5-11a4.6 4.6 0 0 1 8.5-2.4A4.6 4.6 0 0 1 20.5 9C20.5 15.1 12 20 12 20Z');
+export const IconChats = make('M16 11a5 5 0 0 1-5 5H8l-4 3v-4a5 5 0 0 1-2-4V8a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v3Zm3-4a4 4 0 0 1 3 4v3a4 4 0 0 1-2 3v3l-4-2h-2');
+export const IconUnreadChat = make('M13 5H7a4 4 0 0 0-4 4v5a4 4 0 0 0 2 3v4l5-3h7a4 4 0 0 0 4-4v-3M21 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z');
+export const IconFolder = make('M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z');
+export const IconDraftPage = make('M12 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M9 15l1-4 8-8 3 3-8 8-4 1Z');
+export const IconAddressBook = make('M6 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM2 7h4m-4 5h4m-4 5h4m9-8a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm-6 7a4 4 0 0 1 8 0');
 export const IconAttach = make('M16.5 6.5 8.6 14.4a2.5 2.5 0 1 0 3.5 3.5l8.6-8.6a4.5 4.5 0 1 0-6.4-6.4L5.5 11.7a6.5 6.5 0 1 0 9.2 9.2l7.3-7.3-1.4-1.4-7.3 7.3a4.5 4.5 0 0 1-6.4-6.4l8.9-8.9a2.5 2.5 0 0 1 3.5 3.5Z', {filled: true});
 export const IconEmoji = make('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-3.5 6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM12 18c-2.3 0-4.3-1.3-5.3-3.2h10.6C16.3 16.7 14.3 18 12 18Z', {filled: true});
 export const IconMore = make('M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm0 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', {filled: true});
 export const IconBack = make('M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20v-2Z', {filled: true});
+export const IconChevronLeft = make('m15 5-7 7 7 7');
 export const IconForward = make('M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4v-2Z', {filled: true});
 export const IconClose = make('M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7 2.9 18.3 9.2 12 2.9 5.7 4.3 4.3l6.3 6.3 6.3-6.3 1.4 1.4Z', {filled: true});
 export const IconStar = make('M12 17.3 18.2 21l-1.6-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2l5.4 4.8-1.6 7L12 17.3Z', {filled: true});

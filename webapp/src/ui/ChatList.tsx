@@ -49,6 +49,7 @@ function previewText(post: MMPost | null, showAuthor: boolean, author: string): 
 
 export interface ChatRowProps {
     summary: ChatSummary;
+    avatarOnly?: boolean;
     selected: boolean;
     onSelect: (channelId: string) => void;
     onContextMenu?: (event: React.MouseEvent, summary: ChatSummary) => void;
@@ -64,7 +65,7 @@ export interface ChatRowProps {
     peerUnavailable?: boolean;
 }
 
-export function ChatRow({summary, selected, onSelect, onContextMenu, showTeamName, draggable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, peerUser: resolvedPeer, peerUnavailable}: ChatRowProps) {
+export function ChatRow({summary, avatarOnly, selected, onSelect, onContextMenu, showTeamName, draggable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, peerUser: resolvedPeer, peerUnavailable}: ChatRowProps) {
     const {timeFormat, settings, actions, isMobile, ui} = useTg();
     const todoCount = useTodoCount(summary.id);
     const draft = useSelector((state) => selectComposerDraft(state, summary.id)?.message || '');
@@ -84,7 +85,7 @@ export function ChatRow({summary, selected, onSelect, onContextMenu, showTeamNam
     const receiptPostId = settings.showPreviews && !draft && !savedMessages &&
         lastPost && lastPost.user_id === myId && !lastPost._pending && !lastPost._failed ? lastPost.id : '';
     const receiptSeen = getOtherViewCount(usePostViews(receiptPostId)) > 0;
-    const watchReceipt = !receiptSeen && (!isMobile || ui.mobilePane !== 'chat') ? receiptPostId : '';
+    const watchReceipt = !avatarOnly && !receiptSeen && (!isMobile || ui.mobilePane !== 'chat') ? receiptPostId : '';
     useEffect(() => {
         if (watchReceipt) {
             return watchUnseenPreview(watchReceipt);
@@ -106,7 +107,14 @@ export function ChatRow({summary, selected, onSelect, onContextMenu, showTeamNam
     }, []);
 
     useEffect(() => {
-        if (!peekOpen || !unread) return undefined;
+        if (avatarOnly) {
+            if (peekDelay.current) clearTimeout(peekDelay.current);
+            setPeekOpen(false);
+        }
+    }, [avatarOnly]);
+
+    useEffect(() => {
+        if (!peekOpen || !unread || avatarOnly) return undefined;
         let cancelled = false;
         setPeekLoading(true);
         const cachedBlock = getBlock(summary.id);
@@ -133,10 +141,10 @@ export function ChatRow({summary, selected, onSelect, onContextMenu, showTeamNam
             if (!cancelled) setPeekLoading(false);
         });
         return () => { cancelled = true; };
-    }, [peekOpen, unread, summary.id, summary.lastViewedAt, summary.lastPostAt, preview]);
+    }, [peekOpen, unread, avatarOnly, summary.id, summary.lastViewedAt, summary.lastPostAt, preview]);
 
     const openPeek = (event: React.MouseEvent<HTMLButtonElement>) => {
-        if (!unread) return;
+        if (!unread || avatarOnly) return;
         if (peekDelay.current) clearTimeout(peekDelay.current);
         const rect = event.currentTarget.getBoundingClientRect();
         peekDelay.current = setTimeout(() => {
@@ -155,6 +163,8 @@ export function ChatRow({summary, selected, onSelect, onContextMenu, showTeamNam
     return (
         <button
             type="button"
+            title={avatarOnly ? title : undefined}
+            aria-label={avatarOnly ? title : undefined}
             draggable={draggable}
             className={`tgw-chat-row ${selected ? 'tgw-chat-row-active' : ''} ${unread ? 'tgw-chat-row-unread' : ''} ${peerInactive || peerUnavailable ? 'tgw-chat-row-inactive-peer' : ''} ${dragState === 'source' ? 'tgw-chat-row-dragging' : ''} ${dragState === 'over' ? 'tgw-chat-row-dragover' : ''}`}
             onMouseEnter={openPeek}
@@ -183,6 +193,7 @@ export function ChatRow({summary, selected, onSelect, onContextMenu, showTeamNam
                 size={54}
                 status={status}
                 showStatus={summary.type === 'D'}
+                previewProfile={!avatarOnly}
                 savedMessages={summary.title === 'Saved Messages'}
             />
             {!!todoCount && <span className="tgw-todo-badge" role="img" aria-label={`${todoCount} unfinished todos`}/>}
@@ -227,7 +238,7 @@ export function ChatRow({summary, selected, onSelect, onContextMenu, showTeamNam
                     <span className="tgw-chat-row-team">{summary.teamName}</span>
                 )}
             </span>
-            {peekOpen && unread && createPortal(
+            {peekOpen && unread && !avatarOnly && createPortal(
                 <div className="tgw-unread-peek" role="tooltip" aria-label={`Unread messages in ${summary.title}`} style={{left: `${peekPosition.left}px`, top: `${peekPosition.top}px`}} onMouseEnter={keepPeekOpen} onMouseLeave={closePeekSoon}>
                     <div className="tgw-unread-peek-title">Unread messages</div>
                     {peekLoading && <div className="tgw-unread-peek-empty">Loading messages…</div>}
@@ -256,6 +267,7 @@ function placeholderFor(summary: ChatSummary): string {
 
 export interface ChatListProps {
     chats: ChatSummary[];
+    avatarOnly?: boolean;
     selectedChannelId: string;
     onSelect: (channelId: string) => void;
     onContextMenu?: (event: React.MouseEvent, summary: ChatSummary) => void;
@@ -274,7 +286,7 @@ export interface ChatListProps {
     pinnedFavorites?: {categoryId: string; chats: ChatSummary[]} | null;
 }
 
-export function ChatList({chats, selectedChannelId, onSelect, onContextMenu, showTeamNames, emptyTitle, emptyBody, prefetchLimit = Number.POSITIVE_INFINITY, groupAllChats = false, sectionTitle, onMarkSectionRead, sectionActionLabel, onRemoveAllDrafts, reorderable = null, pinnedFavorites = null}: ChatListProps) {
+export function ChatList({chats, avatarOnly, selectedChannelId, onSelect, onContextMenu, showTeamNames, emptyTitle, emptyBody, prefetchLimit = Number.POSITIVE_INFINITY, groupAllChats = false, sectionTitle, onMarkSectionRead, sectionActionLabel, onRemoveAllDrafts, reorderable = null, pinnedFavorites = null}: ChatListProps) {
     const {actions, settings} = useTg();
     const [dragId, setDragId] = useState<string | null>(null);
     const [overId, setOverId] = useState<string | null>(null);
@@ -360,6 +372,7 @@ export function ChatList({chats, selectedChannelId, onSelect, onContextMenu, sho
     const renderChat = (chat: ChatSummary) => (
         <ChatRow
             summary={chat}
+            avatarOnly={avatarOnly}
             peerUser={chat.peerIds[0] ? fetchedPeers[chat.peerIds[0]] : undefined}
             peerUnavailable={!!(chat.peerIds[0] && unavailablePeers[chat.peerIds[0]])}
             selected={chat.id === selectedChannelId}
