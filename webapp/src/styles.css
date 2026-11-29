@@ -495,17 +495,20 @@
     position: absolute;
     top: -3px;
     left: 26px;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-width: 15px;
     height: 15px;
     padding: 0 3px;
+    /* Vazirmatn's digit glyphs sit above the center of its line box. */
+    padding-block-start: 3px;
     border-radius: 8px;
     background: var(--tgw-accent);
     color: #ffffff;
     font-size: 9px;
     font-weight: 600;
-    line-height: 15px;
-    text-align: center;
+    line-height: 1;
 }
 
 .tgw-sidebar-body {
