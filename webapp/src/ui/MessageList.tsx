@@ -30,6 +30,7 @@ import {useTg} from './context';
 import type {ContextTarget} from './context';
 import {EmojiText} from './EmojiText';
 import {MessageBody} from './render';
+import {OverlayScrollbar} from './OverlayScrollbar';
 import {SystemMessage} from './SystemMessage';
 import {Avatar, IconArrowDown, IconCheck, IconCheckDouble, IconClock, IconDownload, IconEmoji, IconEye, IconMore, IconPause, IconPlay, IconReply, IconWarning} from './primitives';
 
@@ -349,6 +350,7 @@ export function MessageList(props: MessageListProps) {
                 <div ref={bottomRef} className="tgw-bottom-anchor"/>
             </div>
 
+            <OverlayScrollbar scrollRef={listRef}/>
             {!atBottom && (
                 <button type="button" className="tgw-scroll-bottom" onClick={() => scrollToBottom('smooth')} title="Scroll to latest messages">
                     <IconArrowDown size={22}/>

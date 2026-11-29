@@ -443,14 +443,14 @@
     flex: none;
     align-items: center;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
     min-width: 0;
     border: none;
     background: transparent;
     color: var(--tgw-text-secondary);
     font-size: 11px;
     font-weight: 600;
-    padding: 8px 4px;
+    padding: 4px 2px;
     border-radius: 8px;
     cursor: pointer;
     font-family: inherit;
@@ -462,7 +462,7 @@
     display: grid;
     place-items: center;
     width: 42px;
-    height: 25px;
+    height: 32px;
 }
 
 .tgw-folder-label {
@@ -544,8 +544,8 @@
     border-radius: 3px;
 }
 
-.tgw-root .tgw-sidebar-body { scrollbar-width: none; }
-.tgw-root .tgw-sidebar-body::-webkit-scrollbar { display: none; }
+.tgw-root :is(.tgw-sidebar-body, .tgw-messages, .tgw-thread-body) { scrollbar-width: none; }
+.tgw-root :is(.tgw-sidebar-body, .tgw-messages, .tgw-thread-body)::-webkit-scrollbar { display: none; }
 .tgw-chat-scrollbar {
     position: absolute;
     top: 0;
@@ -558,6 +558,8 @@
     touch-action: none;
     transition: opacity .18s ease;
 }
+.tgw-sidebar-viewport > .tgw-chat-scrollbar { right: 7px; z-index: 2; }
+.tgw-messages-wrap > .tgw-chat-scrollbar { z-index: 4; }
 .tgw-chat-scrollbar-visible { opacity: .9; pointer-events: auto; }
 
 .tgw-section-title {
@@ -719,7 +721,7 @@
     align-items: center;
     gap: 5px;
     font-weight: 500;
-    font-size: 14.5px;
+    font-size: var(--tgw-chat-list-font-size);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -766,7 +768,7 @@
 }
 
 .tgw-chat-row-time {
-    font-size: 12px;
+    font-size: calc(var(--tgw-chat-list-font-size) - 3px);
     color: var(--tgw-text-tertiary);
 }
 
@@ -794,7 +796,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--tgw-text-secondary);
-    font-size: 13.5px;
+    font-size: calc(var(--tgw-chat-list-font-size) - 1px);
 }
 
 .tgw-preview-pending {
@@ -1049,7 +1051,9 @@
     pointer-events: none;
 }
 
-.tgw-folder-add { color: var(--tgw-accent); }
+.tgw-folder-add { width: 100%; color: var(--tgw-accent); }
+.tgw-shell-mobile .tgw-user-panel { display: flex; align-items: center; }
+.tgw-shell-mobile .tgw-folder-add { width: auto; order: 1; }
 .tgw-folder-manager { list-style: none; margin: 0; padding: 0; }
 .tgw-folder-manager-row {
     display: flex;
@@ -1570,14 +1574,14 @@
 }
 
 .tgw-msg-author {
-    font-size: 13.5px;
+    font-size: calc(var(--tgw-message-font-size) - 1.5px);
     font-weight: 600;
     margin-bottom: 2px;
 }
 
 .tgw-message-text {
     display: block;
-    font-size: 15px;
+    font-size: var(--tgw-message-font-size);
     line-height: 1.4;
     white-space: pre-wrap;
     word-break: break-word;
@@ -1768,7 +1772,7 @@
     /* A guaranteed text face must precede the emoji font: its bare keycap digits
        are empty shaping glyphs, not printable code characters. */
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace, 'TGW Emoji';
-    font-size: 13px;
+    font-size: calc(var(--tgw-message-font-size) - 2px);
 }
 
 .tgw-theme-dark .tgw-message-text code,
@@ -1807,7 +1811,7 @@
     margin: 4px 0;
     overflow-x: auto;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace, 'TGW Emoji';
-    font-size: 13px;
+    font-size: calc(var(--tgw-message-font-size) - 2px);
     white-space: pre;
 }
 
@@ -1914,7 +1918,7 @@
     gap: 5px;
     float: right;
     margin: 6px 0 -2px 10px;
-    font-size: 12px;
+    font-size: calc(var(--tgw-message-font-size) - 3px);
     color: var(--tgw-text-tertiary);
     user-select: none;
     min-height: 16px;
@@ -2543,7 +2547,7 @@
     outline: none;
     background: transparent;
     font-family: inherit;
-    font-size: 14.5px;
+    font-size: var(--tgw-message-font-size);
     box-shadow: none;
     line-height: 1.4;
     color: var(--tgw-text);
@@ -3161,7 +3165,7 @@
     outline: none;
     background: transparent;
     font-family: inherit;
-    font-size: 14.5px;
+    font-size: var(--tgw-message-font-size);
     line-height: 1.4;
     color: var(--tgw-text);
     max-height: 160px;
@@ -3674,6 +3678,14 @@
     font-size: 14px;
 }
 
+.tgw-font-size-field {
+    display: grid;
+    grid-template-columns: 1fr minmax(64px, 35%) 5ch;
+    align-items: center;
+}
+.tgw-font-size-field input { width: 100%; accent-color: var(--tgw-accent); }
+.tgw-font-size-field span:last-child { text-align: end; }
+
 .tgw-field-check {
     justify-content: flex-start;
     gap: 12px;
@@ -4115,10 +4127,9 @@
     --tgw-accent-soft: rgba(229, 84, 75, 0.14);
 }
 
-/* Compact message list (Settings > Chats). Tightens the message flow and the chat list rows. */
+/* Compact message list (Settings > Appearance). Tightens messages and chat rows. */
 
 .tgw-root.tgw-compact .tgw-messages {
-    padding-top: 6px;
     padding-bottom: 8px;
 }
 
@@ -4136,31 +4147,26 @@
 }
 
 .tgw-root.tgw-compact .tgw-message-text {
-    font-size: 13.5px;
     line-height: 1.28;
 }
 
 .tgw-root.tgw-compact .tgw-msg-meta {
     min-height: 14px;
     margin: 3px 0 -1px 8px;
-    font-size: 11px;
 }
 
 .tgw-root.tgw-compact .tgw-chat-row {
-    padding-top: 2px;
-    padding-bottom: 2px;
+    padding-block: 4px;
 }
 
+.tgw-root.tgw-compact .tgw-chat-row-body { line-height: 1.25; }
+
 .tgw-sidebar-body .tgw-chat-row .tgw-avatar { width: 48px !important; height: 48px !important; font-size: 18px !important; }
-.tgw-root.tgw-compact .tgw-sidebar-body .tgw-chat-row .tgw-avatar { width: 40px !important; height: 40px !important; font-size: 16px !important; }
+.tgw-root.tgw-compact .tgw-sidebar-body .tgw-chat-row .tgw-avatar { width: 44px !important; height: 44px !important; font-size: 18px !important; }
 
 .tgw-root .tgw-sidebar-avatars .tgw-chat-row {
     justify-content: center;
     padding-inline: 0;
-}
-
-.tgw-root.tgw-compact .tgw-chat-row-title {
-    font-size: 14px;
 }
 
 /* While the overlay is up the host page behind it must not scroll. */

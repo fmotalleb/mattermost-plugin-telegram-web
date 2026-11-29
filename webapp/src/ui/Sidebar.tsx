@@ -19,7 +19,7 @@ import {
     searchChats,
     searchContactCandidates,
 } from '../mm/selectors';
-import type {ChatSummary} from '../mm/selectors';
+import type {ChatSummary, ChatTab} from '../mm/selectors';
 import {getStatus, getTeams as teamsSelector, getUser} from '../mm/selectors';
 import {getState, useSelector} from '../mm/store';
 import type {MMPost} from '../mm/types';
@@ -33,14 +33,19 @@ import {useTodoCounts} from '../mm/todos';
 import {saveFolderEdit} from '../mm/folders';
 import type {FolderEdit} from '../mm/folders';
 import {ChatList} from './ChatList';
-import {ChatListScrollbar} from './ChatListScrollbar';
+import {OverlayScrollbar} from './OverlayScrollbar';
 import {folderIcon} from './FolderIcons';
 import {overlayRoot} from './portal';
 import {FOLDER_WIDTH, SidebarDivider, useSidebarSize} from './SidebarSize';
 import {useTg} from './context';
-import {Menu, menuPositionFromElement} from './menu';
+import {isContextMenuKey, Menu, menuPositionFromElement} from './menu';
 import type {MenuEntry} from './menu';
 import {Avatar, IconBell, IconMenu, IconMattermost, IconMute, IconNewChat, IconPlus, IconSearch, IconSettings, IconUser, IconUsers} from './primitives';
+
+type SidebarMenu = {x: number; y: number; align?: 'left' | 'right'; trigger?: HTMLElement} &
+    ({items: MenuEntry[]} | {folderId: string});
+
+const hasUnread = (chat: ChatSummary) => chat.unread > 0 || chat.mentions > 0 || chat.manuallyUnread;
 
 function SearchResults({term, onContextMenu}: {term: string; onContextMenu: (event: React.MouseEvent, summary: ChatSummary) => void}) {
     const {actions, timeFormat} = useTg();
@@ -248,7 +253,7 @@ function SidebarContents({myId}: {myId: string}) {
         message: draft.message,
         create_at: draft.createAt,
         update_at: draft.updateAt,
-        file_ids: (draft.fileInfos || []).map((file) => file.id),
+        file_ids: (draft.fileInfos || draft.file_infos || []).map((file) => file.id),
     })), [draftStorage]);
     const draftEntries = useMemo(() => {
         const byKey = new Map<string, MMServerDraft>();
@@ -256,7 +261,7 @@ function SidebarContents({myId}: {myId: string}) {
         localDrafts.forEach((draft) => byKey.set(`${draft.channel_id}:${draft.root_id || ''}`, {...byKey.get(`${draft.channel_id}:${draft.root_id || ''}`), ...draft}));
         return Array.from(byKey.values()).sort((a, b) => (b.update_at || b.create_at || 0) - (a.update_at || a.create_at || 0));
     }, [serverDrafts, localDrafts]);
-    const [menu, setMenu] = useState<{x: number; y: number; items: MenuEntry[]; align?: 'left' | 'right'} | null>(null);
+    const [menu, setMenu] = useState<SidebarMenu | null>(null);
     const searchRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -284,19 +289,34 @@ function SidebarContents({myId}: {myId: string}) {
         };
     }, [currentTeamId, draftStorage, draftsRefresh]);
 
+    const [showDrafts, setShowDrafts] = useState(false);
+    const draftCount = draftEntries.length;
+    const singleDraft = draftCount === 1 ? draftEntries[0] : undefined;
+    // Identical server refreshes should not restart the timer while the first draft settles.
+    const draftFiles = singleDraft?.file_ids?.join(',') || '';
+    useEffect(() => {
+        const hasDrafts = draftCount > 0;
+        if (showDrafts === hasDrafts) return;
+        if (draftCount > 1) {
+            setShowDrafts(true);
+            return;
+        }
+        const timer = setTimeout(() => setShowDrafts(hasDrafts), 3000);
+        return () => clearTimeout(timer);
+    }, [showDrafts, draftCount, singleDraft?.channel_id, singleDraft?.root_id, singleDraft?.message, draftFiles]);
+
     const folderTabs = useMemo(() => {
         const hidden = new Set(folders.hidden);
         return tabs.filter((entry) => !hidden.has(entry.id) && entry.available !== false &&
-            (entry.kind !== 'drafts' || draftEntries.length > 0));
-    }, [tabs, folders.hidden, draftEntries.length]);
+            (entry.kind !== 'drafts' || showDrafts));
+    }, [tabs, folders.hidden, showDrafts]);
     const activeFolder = folderTabs.find((entry) => entry.id === ui.activeTabId) || folderTabs[0];
     const tab = settings.folderTabs ? activeFolder : undefined;
     const chats = useSelector((state) => getTabChats(state, tab?.id, folders));
     const tabUnread = useSelector((state) => getTabUnreadCounts(state, folderTabs, folders));
-    const draftChats = useMemo(() => {
-        const ids = Array.from(new Set(draftEntries.map((draft) => draft.channel_id).filter(Boolean)));
-        return ids.map((id) => getChatSummary(getState(), id)).filter(Boolean) as ChatSummary[];
-    }, [draftEntries, chats]);
+    const draftChannelIds = useMemo(() => Array.from(new Set(draftEntries.map((draft) => draft.channel_id).filter(Boolean))), [draftEntries]);
+    const draftChats = useMemo(() => draftChannelIds.map((id) => getChatSummary(getState(), id)).filter(Boolean) as ChatSummary[],
+        [allChats, draftChannelIds]);
     const visibleChats = tab?.kind === 'todos' ? todoChats : tab?.kind === 'drafts' ? draftChats : chats;
     const isSearching = ui.search.trim().length > 0;
     const showSearch = isSearching && !size.compact;
@@ -316,11 +336,11 @@ function SidebarContents({myId}: {myId: string}) {
     }, [ui.activeTabId, activeFolder?.id, settings.folderTabs, actions]);
 
     const markSectionRead = async (sectionChats: ChatSummary[]) => {
-        const unread = sectionChats.filter((chat) => chat.unread > 0 || chat.mentions > 0 || chat.manuallyUnread);
-        if (!unread.length) {
+        const unreadIds = Array.from(new Set(sectionChats.filter(hasUnread).map((chat) => chat.id)));
+        if (!unreadIds.length) {
             return;
         }
-        const results = await Promise.allSettled(unread.map((chat) => api.viewChannel(chat.id)));
+        const results = await Promise.allSettled(unreadIds.map((id) => api.viewChannel(id)));
         const failed = results.filter((result) => result.status === 'rejected').length;
         actions.toast(failed ? `Could not mark ${failed} chats as read` : 'Chats marked as read', failed ? 'error' : 'success');
     };
@@ -368,6 +388,43 @@ function SidebarContents({myId}: {myId: string}) {
         });
         return items;
     }, [teams, currentTeamId]);
+
+    const folderReadChats = (entry: ChatTab): ChatSummary[] => {
+        const state = getState();
+        if (entry.kind === 'drafts') {
+            const ids = new Set(draftChannelIds);
+            return getAllChats(state).filter((chat) => ids.has(chat.id));
+        }
+        if (entry.kind === 'todos') return todoChats;
+        if (entry.kind === 'contacts') {
+            const contactIds = new Set(getContacts(state).map((contact) => contact.id));
+            return getAllChats(state).filter((chat) => chat.type === 'D' && chat.peerIds.some((id) => contactIds.has(id)));
+        }
+        // The chat-list selector falls back to All for a missing host category.
+        if (entry.kind === 'category' && !getCategory(state, entry.id)) return [];
+        return getTabChats(state, entry.id, folders);
+    };
+
+    const folderMenuItems = (entry: ChatTab): MenuEntry[] => {
+        const items: MenuEntry[] = [];
+        if (entry.kind === 'personal') {
+            items.push({key: 'edit', label: 'Edit folder', onClick: () => actions.openModal('folderEditor', {id: entry.id})});
+        }
+        items.push({key: 'manage', label: 'Manage folders', onClick: () => actions.openModal('folders')});
+        items.push({
+            key: 'mark-read',
+            label: 'Mark all messages as read',
+            disabled: !folderReadChats(entry).some(hasUnread),
+            onClick: () => void markSectionRead(folderReadChats(entry)),
+        });
+        return items;
+    };
+
+    const menuFolder = menu && 'folderId' in menu ? folderTabs.find((entry) => entry.id === menu.folderId) : undefined;
+    const menuItems = menu && ('items' in menu ? menu.items : menuFolder && folderMenuItems(menuFolder));
+    useEffect(() => {
+        if (menu && 'folderId' in menu && !menuFolder) setMenu(null);
+    }, [menu, menuFolder]);
 
     const openMainMenu = () => {
         const position = menuPositionFromElement(menuButtonRef.current);
@@ -599,9 +656,13 @@ function SidebarContents({myId}: {myId: string}) {
                                 className={`tgw-folder${entry.id === tab?.id ? ' tgw-folder-active' : ''}${tabDrag === entry.id ? ' tgw-folder-dragging' : ''}${tabOver === entry.id ? ' tgw-folder-dragover' : ''}`}
                                 onClick={() => actions.setTab(entry.id)}
                                 onContextMenu={(event) => {
-                                    if (entry.kind !== 'personal') return;
                                     event.preventDefault();
-                                    actions.openModal('folderEditor', {id: entry.id});
+                                    setMenu({folderId: entry.id, trigger: event.currentTarget, x: event.clientX, y: event.clientY});
+                                }}
+                                onKeyDown={(event) => {
+                                    if (!isContextMenuKey(event)) return;
+                                    event.preventDefault();
+                                    setMenu({folderId: entry.id, trigger: event.currentTarget, ...menuPositionFromElement(event.currentTarget)});
                                 }}
                                 onDragStart={(event) => {
                                     setTabDrag(entry.id);
@@ -642,7 +703,7 @@ function SidebarContents({myId}: {myId: string}) {
                             >
                                 <span className="tgw-folder-label" dir="auto">{entry.label}</span>
                                 <span className="tgw-folder-icon">
-                                    <Icon size={23}/>
+                                    <Icon size={32}/>
                                     {entry.kind === 'todos' ? (
                                         openTodos > 0 && <span className="tgw-folder-badge" aria-label={`${openTodos} open tasks`}>{openTodos > 99 ? '99+' : openTodos}</span>
                                     ) : settings.quietUnreadCounts ? (
@@ -657,11 +718,6 @@ function SidebarContents({myId}: {myId: string}) {
                     })}
                     {failedMove && <button type="button" className="tgw-folder tgw-folder-retry" disabled={savingMove}
                         onClick={() => void moveFolder(failedMove)}>Retry order</button>}
-                    <button type="button" className="tgw-folder tgw-folder-add" aria-label="Create folder" title="Create folder"
-                        onClick={() => actions.openModal('folderEditor')}>
-                        <span className="tgw-folder-icon"><IconPlus size={23}/></span>
-                        <span className="tgw-folder-label">Add folder</span>
-                    </button>
                 </nav>
             )}
 
@@ -727,10 +783,17 @@ function SidebarContents({myId}: {myId: string}) {
                     />
                 )}
             </div>
-            <ChatListScrollbar scrollRef={listRef}/>
+            <OverlayScrollbar scrollRef={listRef}/>
             </div>
 
             <footer className="tgw-user-panel">
+                {settings.folderTabs && !(isMobile && showSearch) && (
+                    <button type="button" className="tgw-folder tgw-folder-add" aria-label="Create folder" title="Create folder"
+                        onClick={() => actions.openModal('folderEditor')}>
+                        <span className="tgw-folder-icon"><IconPlus size={32}/></span>
+                        <span className="tgw-folder-label">Add folder</span>
+                    </button>
+                )}
                 <button type="button" className="tgw-user-button" ref={userButtonRef} onClick={openUserMenu} aria-label="Account menu" title="Account menu">
                     <Avatar userId={myId} name={me ? displayName(me) : ''} size={40} status={myStatus} showStatus
                         previewProfile={!size.compact && (isMobile || !settings.folderTabs)}/>
@@ -746,7 +809,7 @@ function SidebarContents({myId}: {myId: string}) {
             {size.compact && avatarLabel && createPortal(
                 <span className="tgw-chat-avatar-label" aria-hidden="true" dir="auto" style={{left: avatarLabel.x, top: avatarLabel.y}}>{avatarLabel.name}</span>, overlayRoot(),
             )}
-            {menu && <Menu x={menu.x} y={menu.y} items={menu.items} align={menu.align} onClose={() => setMenu(null)}/>}
+            {menu && menuItems && <Menu x={menu.x} y={menu.y} items={menuItems} align={menu.align} trigger={menu.trigger} onClose={() => setMenu(null)}/>}
         </aside>
     );
 }

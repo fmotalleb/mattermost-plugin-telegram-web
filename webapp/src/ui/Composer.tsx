@@ -92,7 +92,7 @@ async function uploadAttachment(channelId: string, entry: PendingFile) {
 }
 
 export function Composer({quick = false, channel, replyTo, editing, rootId, onCancelReply, onCancelEdit, onSend, onSent, placeholder}: ComposerProps) {
-    const {ui, actions, me} = useTg();
+    const {ui, actions, me, settings} = useTg();
     const [message, setMessage] = useState(() => getComposerDraft(channel.id)?.message || '');
     const storedDraftMessage = useSelector((state) => selectComposerDraft(state, channel.id)?.message || '');
     const [files, setFiles] = useState<PendingFile[]>([]);
@@ -209,7 +209,7 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
     // ordinary typing. Without this an edit of a large message stayed stuck at one line.
     useLayoutEffect(() => {
         autoGrow(textareaRef.current);
-    }, [message, recording]);
+    }, [message, recording, settings.messageFontSize]);
 
     useLayoutEffect(() => {
         const element = textareaRef.current;

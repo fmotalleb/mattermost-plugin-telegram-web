@@ -13,6 +13,8 @@ export const PLUGIN_ID = 'com.telegramweb.ui';
 const LOCAL_KEY = `tgw.settings.${PLUGIN_ID}`;
 const PREFERENCE_CATEGORY = PLUGIN_ID;
 const PREFERENCE_NAME = 'settings';
+export const FONT_SIZE_MIN = 12;
+export const FONT_SIZE_MAX = 22;
 
 export type ThemeName = 'light' | 'dark' | 'tinted' | 'ice' | 'midnight';
 export type AccentName = 'blue' | 'violet' | 'green' | 'orange' | 'red';
@@ -53,6 +55,8 @@ export interface PluginSettings {
     /** Server-wide Apple artwork setting; never a user preference. */
     appleEmoji: boolean;
     compactMode: boolean;
+    chatListFontSize: number;
+    messageFontSize: number;
     animations: boolean;
     folderTabs: boolean;
     /** Translucent, blurred chrome (Settings > Appearance). On by default. */
@@ -74,6 +78,8 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     pinFavoritesInAll: false,
     appleEmoji: false,
     compactMode: false,
+    chatListFontSize: 15,
+    messageFontSize: 15,
     animations: true,
     folderTabs: true,
     glassyMode: true,
@@ -116,6 +122,9 @@ function parse(json: string | null | undefined): Partial<PluginSettings> {
         if (typeof parsed !== 'object' || !parsed) return {};
         // Discard legacy per-user values, including values from older installations.
         delete parsed.appleEmoji;
+        for (const key of ['chatListFontSize', 'messageFontSize']) {
+            if (!Number.isInteger(parsed[key]) || parsed[key] < FONT_SIZE_MIN || parsed[key] > FONT_SIZE_MAX) delete parsed[key];
+        }
         return parsed;
     } catch (err) {
         return {};
@@ -160,13 +169,19 @@ function serverDefaults(): Partial<PluginSettings> {
 }
 
 export function initSettings() {
-    settings = {...DEFAULT_SETTINGS, ...serverDefaults(), ...parse(readLocal(LOCAL_KEY, null as any))};
+    const userId = getState().entities?.users?.currentUserId;
+    const {chatListFontSize: _chatSize, messageFontSize: _messageSize, ...local} = parse(readLocal(LOCAL_KEY, null));
+    const fontSizes = userId && parse(readLocal(`${LOCAL_KEY}.fonts.${userId}`, null));
+    settings = {...DEFAULT_SETTINGS, ...serverDefaults(), ...local, ...fontSizes};
+    const initialChatSize = settings.chatListFontSize;
+    const initialMessageSize = settings.messageFontSize;
     void refreshServerSettings();
     emit();
 
     // Pick up the server side copy of the user's settings once the session is ready.
     api.request<Array<{category: string; name: string; value: string}>>('/users/me/preferences')
         .then((preferences) => {
+            if (userId !== getState().entities?.users?.currentUserId) return;
             const preference = (preferences || []).find((entry) => entry.category === PREFERENCE_CATEGORY && entry.name === PREFERENCE_NAME);
             if (!preference) {
                 // First run: keep whatever we have and persist it for the next browser.
@@ -174,8 +189,11 @@ export function initSettings() {
                 return;
             }
             const merged = {...DEFAULT_SETTINGS, ...serverDefaults(), ...parse(preference.value), appleEmoji: settings.appleEmoji};
+            // Keep slider changes made while the initial preference request was in flight.
+            if (initialChatSize !== settings.chatListFontSize) merged.chatListFontSize = settings.chatListFontSize;
+            if (initialMessageSize !== settings.messageFontSize) merged.messageFontSize = settings.messageFontSize;
             settings = merged;
-            writeLocal(LOCAL_KEY, JSON.stringify(userSettings(merged)));
+            mirrorSettings(userId, merged);
             emit();
         })
         .catch(() => {
@@ -199,13 +217,22 @@ export async function refreshServerSettings() {
 }
 
 export function updateSettings(patch: Partial<PluginSettings>) {
+    const userId = getState().entities?.users?.currentUserId;
     settings = {...settings, ...patch, appleEmoji: settings.appleEmoji};
-    writeLocal(LOCAL_KEY, JSON.stringify(userSettings(settings)));
+    mirrorSettings(userId, settings);
     emit();
     if (saveTimer) {
         clearTimeout(saveTimer);
     }
-    saveTimer = setTimeout(() => persistRemote(settings), 400);
+    saveTimer = setTimeout(() => {
+        if (userId === getState().entities?.users?.currentUserId) persistRemote(settings);
+    }, 400);
+}
+
+function mirrorSettings(userId: string | undefined, value: PluginSettings) {
+    const {chatListFontSize, messageFontSize, ...local} = userSettings(value);
+    writeLocal(LOCAL_KEY, JSON.stringify(local));
+    if (userId) writeLocal(`${LOCAL_KEY}.fonts.${userId}`, JSON.stringify({chatListFontSize, messageFontSize}));
 }
 
 function userSettings(value: PluginSettings): Partial<PluginSettings> {

@@ -4,7 +4,7 @@
 // and the only place our own just-sent replies exist before the host app syncs them), the host
 // store, and a REST seed for threads neither side has loaded yet.
 
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {api} from '../mm/api';
 import {getBlock, receivePost, useChannelPosts} from '../mm/posts';
 import {useSelector} from '../mm/store';
@@ -12,6 +12,7 @@ import type {MMChannel, MMPost} from '../mm/types';
 import {DAY, displayName, formatDateSeparator, formatMessageStamp, formatTime} from '../mm/utils';
 import {useTg} from './context';
 import {Attachment, filesOfPost} from './MessageList';
+import {OverlayScrollbar} from './OverlayScrollbar';
 import {MessageBody} from './render';
 import {Avatar, IconClose, IconSend} from './primitives';
 
@@ -22,6 +23,7 @@ export interface ThreadPanelProps {
 }
 
 export function ThreadPanel({rootId, channel, onClose}: ThreadPanelProps) {
+    const listRef = useRef<HTMLDivElement>(null);
     const {me, actions, timeFormat} = useTg();
     const posts = useSelector((state) => state.entities?.posts?.posts || {});
     const replyIds = useSelector((state) => state.entities?.posts?.postsInThread?.[rootId] as string[] | undefined);
@@ -122,42 +124,45 @@ export function ThreadPanel({rootId, channel, onClose}: ThreadPanelProps) {
                     <IconClose size={20}/>
                 </button>
             </header>
-            <div className="tgw-thread-body">
-                {loading && <div className="tgw-loading-pill">Loading thread…</div>}
-                {!loading && thread.length === 0 && <div className="tgw-empty-list"><div className="tgw-empty-title">No replies yet</div></div>}
-                {thread.map((post, index) => {
-                    const author = profiles?.[post.user_id];
-                    const isRoot = index === 0;
-                    const files = filesOfPost(post);
-                    const time = formatTime(post.create_at, timeFormat);
-                    const older = now - post.create_at >= DAY;
-                    const stamp = older ? formatDateSeparator(post.create_at, timeFormat) : formatMessageStamp(post.create_at, timeFormat);
-                    return (
-                        <div key={post.id} className={`tgw-thread-post ${isRoot ? 'tgw-thread-root' : ''}`}>
-                            <Avatar userId={post.user_id} name={author ? displayName(author) : ''} size={36}/>
-                            <div className="tgw-thread-post-body">
-                                <div className="tgw-thread-post-head">
-                                    <span className="tgw-thread-author">{author ? displayName(author) : 'User'}</span>
-                                    <button type="button" className="tgw-thread-goto" onClick={() => goToMessage(post)}>Go to message</button>
-                                </div>
-                                <div className="tgw-thread-post-meta">
-                                    {post.create_at > 0 && <time className="tgw-thread-time" dateTime={new Date(post.create_at).toISOString()}
-                                        title={older ? time : undefined} aria-label={older ? `${stamp}, ${time}` : undefined}>{stamp}</time>}
-                                    {post.edit_at > 0 && <span className="tgw-thread-time" title={formatMessageStamp(post.edit_at, timeFormat)}>edited</span>}
-                                    {post._failed && <span className="tgw-thread-failed">failed</span>}
-                                </div>
-                                {post.message ? <MessageBody message={post.message} postId={post.id}/> : <span className="tgw-thread-empty">Attachment</span>}
-                                {files.length > 0 && (
-                                    <div className="tgw-attachments">
-                                        {files.map((file) => (
-                                            <Attachment key={file.id} file={file} post={post} onOpenImage={() => actions.setUI({imageViewer: {post, fileId: file.id}})}/>
-                                        ))}
+            <div className="tgw-messages-wrap">
+                <div className="tgw-thread-body" ref={listRef}>
+                    {loading && <div className="tgw-loading-pill">Loading thread…</div>}
+                    {!loading && thread.length === 0 && <div className="tgw-empty-list"><div className="tgw-empty-title">No replies yet</div></div>}
+                    {thread.map((post, index) => {
+                        const author = profiles?.[post.user_id];
+                        const isRoot = index === 0;
+                        const files = filesOfPost(post);
+                        const time = formatTime(post.create_at, timeFormat);
+                        const older = now - post.create_at >= DAY;
+                        const stamp = older ? formatDateSeparator(post.create_at, timeFormat) : formatMessageStamp(post.create_at, timeFormat);
+                        return (
+                            <div key={post.id} className={`tgw-thread-post ${isRoot ? 'tgw-thread-root' : ''}`}>
+                                <Avatar userId={post.user_id} name={author ? displayName(author) : ''} size={36}/>
+                                <div className="tgw-thread-post-body">
+                                    <div className="tgw-thread-post-head">
+                                        <span className="tgw-thread-author">{author ? displayName(author) : 'User'}</span>
+                                        <button type="button" className="tgw-thread-goto" onClick={() => goToMessage(post)}>Go to message</button>
                                     </div>
-                                )}
+                                    <div className="tgw-thread-post-meta">
+                                        {post.create_at > 0 && <time className="tgw-thread-time" dateTime={new Date(post.create_at).toISOString()}
+                                            title={older ? time : undefined} aria-label={older ? `${stamp}, ${time}` : undefined}>{stamp}</time>}
+                                        {post.edit_at > 0 && <span className="tgw-thread-time" title={formatMessageStamp(post.edit_at, timeFormat)}>edited</span>}
+                                        {post._failed && <span className="tgw-thread-failed">failed</span>}
+                                    </div>
+                                    {post.message ? <MessageBody message={post.message} postId={post.id} className="tgw-message-text"/> : <span className="tgw-thread-empty">Attachment</span>}
+                                    {files.length > 0 && (
+                                        <div className="tgw-attachments">
+                                            {files.map((file) => (
+                                                <Attachment key={file.id} file={file} post={post} onOpenImage={() => actions.setUI({imageViewer: {post, fileId: file.id}})}/>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                             </div>
-                        </div>
-                    );
-                })}
+                        );
+                    })}
+                </div>
+                <OverlayScrollbar scrollRef={listRef}/>
             </div>
             <div className="tgw-thread-composer">
                 <div className="tgw-composer-input">

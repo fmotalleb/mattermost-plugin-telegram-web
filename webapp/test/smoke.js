@@ -33,6 +33,7 @@ initSettings();
 // Default exclusion and the setting toggle are covered in unread-settings.js.
 updateSettings({mode: 'on', theme: 'light', includeMutedInUnread: true});
 setServerDrafts([{channel_id: 'channel-town', message: 'unsent draft', update_at: Date.now()}]);
+globalThis.__todoTasks = [{id: 'folder-read-todo', channel_id: ids.TOWN, done: false}];
 
 // Waits until a condition holds, so assertions do not depend on how long a render takes.
 // Returns the first truthy value the predicate produced, so it can also hand back the found node.
@@ -76,7 +77,7 @@ root.render(React.createElement(TelegramUI));
         'searching Direct does not return DMs with the generic fallback title');
     const folderBtn = (label) => Array.from(document.querySelectorAll('.tgw-folder'))
         .find((btn) => (btn.textContent || '').startsWith(label));
-    await waitFor(() => folderBtn('Drafts'));
+    await waitFor(() => folderBtn('Drafts'), 4500);
     ok(!!folderBtn('Drafts'), 'Mattermost drafts API adds a Drafts folder after Favorites');
     folderBtn('Drafts')?.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true}));
     await waitFor(() => (folderBtn('Drafts')?.className || '').includes('tgw-folder-active'));
@@ -169,7 +170,81 @@ root.render(React.createElement(TelegramUI));
     ok(folderCount('Project triage') === '11', 'a personal folder counts unread messages from its selected chat');
     const personalChats = () => Array.from(document.querySelectorAll('.tgw-chat-row')).map((row) => row.textContent);
     ok(personalChats().length === 1 && personalChats()[0].includes('Town Square'), 'the personal folder displays only the selected chat');
-    ok(document.querySelector('.tgw-folders').lastElementChild.getAttribute('aria-label') === 'Create folder', 'the create control stays last');
+    ok(!!document.querySelector('.tgw-user-panel .tgw-folder-add'), 'Add folder is in the sidebar footer');
+    folderBtn('Project triage').dispatchEvent(new dom.window.MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+    await waitFor(() => namedButton('Edit folder', '.tgw-menu-item'));
+    ok(!!namedButton('Edit folder', '.tgw-menu-item') && !!namedButton('Manage folders', '.tgw-menu-item'),
+        'personal folders offer both editing and folder management');
+    const markFolderRead = () => namedButton('Mark all messages as read', '.tgw-menu-item');
+    const openFolderContext = (label) => folderBtn(label).dispatchEvent(new dom.window.MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+    const viewRequests = (offset) => payloads.slice(offset).filter(({method, path}) => method === 'POST' && path === `/channels/members/${ids.ME}/view`)
+        .map(({body}) => body.channel_id);
+    const expectFolderRead = async (label, channelId) => {
+        const before = payloads.length;
+        openFolderContext(label);
+        (await waitFor(() => markFolderRead() && !markFolderRead().disabled && markFolderRead())).click();
+        ok(JSON.stringify(viewRequests(before)) === JSON.stringify([channelId]), `${label} marks exactly ${channelId} as read`);
+    };
+    clickFolder('Direct');
+    await waitFor(() => folderBtn('Direct').classList.contains('tgw-folder-active'));
+    await expectFolderRead('Project triage', ids.TOWN);
+    await expectFolderRead('TODO', ids.TOWN);
+    setServerDrafts([
+        {channel_id: ids.TOWN, message: 'unsent draft', update_at: Date.now()},
+        {channel_id: ids.TOWN, root_id: 'p4', message: 'unsent reply', update_at: Date.now()},
+    ]);
+    const beforeDraftRefresh = calls.length;
+    saveComposerDraft(ids.TOWN, 'unsent draft');
+    await waitFor(() => calls.slice(beforeDraftRefresh).includes(`GET /users/me/teams/${ids.TEAM}/drafts`));
+    await expectFolderRead('Drafts', ids.TOWN);
+    ok(folderBtn('Direct').classList.contains('tgw-folder-active'), 'marking overlapping folders read keeps Direct selected');
+    setInput(search, 'town');
+    await waitFor(() => document.querySelector('.tgw-search-results'));
+    await expectFolderRead('Contacts', ids.DM);
+    ok(!payloads.some(({path, method}) => method === 'POST' && path === '/channels/direct'), 'Contacts reads existing DMs without creating a DM for another contact');
+    setInput(search, '');
+    const beforeManualRead = state.entities.channels.myMembers;
+    state.entities.channels.myMembers = {...beforeManualRead, [ids.DM]: {...beforeManualRead[ids.DM], msg_count: 4}};
+    notifyStoreChange();
+    openFolderContext('Direct');
+    ok(await waitFor(() => markFolderRead()?.disabled), 'a read chat does not qualify for its folder action');
+    const manuallyUnread = state.entities.channels.manuallyUnread;
+    state.entities.channels.manuallyUnread = {...manuallyUnread, [ids.DM]: true};
+    notifyStoreChange();
+    const beforeManualRequests = payloads.length;
+    const manualReadButton = await waitFor(() => markFolderRead() && !markFolderRead().disabled && markFolderRead());
+    manualReadButton?.click();
+    ok(JSON.stringify(viewRequests(beforeManualRequests)) === JSON.stringify([ids.DM]), 'a manual unread flag enables the open folder action');
+    state.entities.channels.manuallyUnread = manuallyUnread;
+    state.entities.channels.myMembers = beforeManualRead;
+    notifyStoreChange();
+    const channelCategories = state.entities.channelCategories;
+    const originalCategories = channelCategories.byId;
+    const originalOrderByTeam = channelCategories.orderByTeam;
+    const emptyId = 'cat-empty';
+    channelCategories.byId = {...originalCategories, [emptyId]: {...originalCategories['cat-work'], id: emptyId, display_name: 'Empty folder', channel_ids: []}};
+    channelCategories.orderByTeam = {...originalOrderByTeam, [ids.TEAM]: [...originalOrderByTeam[ids.TEAM], emptyId]};
+    notifyStoreChange();
+    const beforeEmpty = payloads.length;
+    (await waitFor(() => folderBtn('Empty folder'))).dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'F10', shiftKey: true, bubbles: true, cancelable: true}));
+    await waitFor(() => markFolderRead()?.disabled);
+    markFolderRead()?.click();
+    ok(markFolderRead()?.disabled && viewRequests(beforeEmpty).length === 0, 'an empty folder has a disabled read action when opened with the keyboard');
+    openFolderContext('Work stuff');
+    await waitFor(() => markFolderRead() && !markFolderRead().disabled);
+    delete channelCategories.byId['cat-work'];
+    channelCategories.byId = {...channelCategories.byId};
+    notifyStoreChange();
+    ok(await waitFor(() => !markFolderRead()) && viewRequests(beforeEmpty).length === 0, 'removing the menu folder closes its read action without reading All');
+    channelCategories.byId = originalCategories;
+    channelCategories.orderByTeam = originalOrderByTeam;
+    notifyStoreChange();
+    clickFolder('Project triage');
+    await waitFor(() => folderBtn('Project triage').classList.contains('tgw-folder-active'));
+    folderBtn('All').dispatchEvent(new dom.window.MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
+    (await waitFor(() => namedButton('Manage folders', '.tgw-menu-item'))).click();
+    await waitFor(() => document.querySelector('.tgw-folder-manager'));
+    closeDialog();
 
     const workFolderIcon = () => document.querySelector('[data-folder-id="cat-work"] .tgw-folder-icon path')?.getAttribute('d');
     const defaultFolderIcon = workFolderIcon();
@@ -1873,16 +1948,30 @@ root.render(React.createElement(TelegramUI));
     ok(!!removeAllDraftsButton, 'Drafts tab offers Remove all drafts');
     removeAllDraftsButton?.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true}));
     await waitFor(() => calls.includes('DELETE /users/me/channels/channel-town/drafts'));
-    await waitFor(() => !Array.from(document.querySelectorAll('.tgw-folder')).some((button) => button.textContent.startsWith('Drafts')));
+    ok(await waitFor(() => !folderBtn('Drafts'), 4500), 'the folder hides after the last draft is deleted');
     ok(calls.includes('DELETE /users/me/channels/channel-town/drafts'), 'Remove all drafts deletes drafts through Mattermost API');
-    state.storage.storage = {
-        ...state.storage.storage,
-        [`draft_${ids.DM}`]: {value: {channelId: ids.DM, message: 'new local draft', updateAt: Date.now()}},
-    };
-    notifyStoreChange();
-    await waitFor(() => Array.from(document.querySelectorAll('.tgw-folder')).some((button) => button.textContent.startsWith('Drafts')));
-    ok(Array.from(document.querySelectorAll('.tgw-folder')).some((button) => button.textContent.startsWith('Drafts')),
-        'a newly stored Mattermost draft immediately restores the Drafts tab');
+    ok(calls.includes('DELETE /users/me/channels/channel-town/drafts/p4'), 'the Drafts folder also tracked the reply draft in the same channel');
+    saveComposerDraft(ids.DM, 'new local draft');
+    await tick(1600);
+    saveComposerDraft(ids.DM, 'editing the only draft');
+    await tick(1600);
+    ok(!folderBtn('Drafts'), 'editing the only draft restarts the three-second delay');
+    const sameDraftRefresh = calls.length;
+    saveComposerDraft(ids.DM, 'editing the only draft');
+    ok(await waitFor(() => calls.slice(sameDraftRefresh).includes(`GET /users/me/teams/${ids.TEAM}/drafts`)), 'the sidebar refreshes draft data while the timer is pending');
+    ok(await waitFor(() => folderBtn('Drafts'), 2200), 'the Drafts folder appears once editing settles');
+    clickFolder('Drafts');
+    await waitFor(() => folderBtn('Drafts')?.classList.contains('tgw-folder-active'));
+    clearComposerDraft(ids.DM);
+    await tick(100);
+    saveComposerDraft(ids.DM, 'replacement text');
+    await tick(100);
+    ok(folderBtn('Drafts')?.classList.contains('tgw-folder-active'), 'briefly clearing the only draft keeps the folder visible and selected');
+    clearComposerDraft(ids.DM);
+    ok(await waitFor(() => !folderBtn('Drafts'), 4500), 'Drafts disappears after the clear settles');
+    saveComposerDraft(ids.DM, 'first draft');
+    saveComposerDraft(ids.TOWN, 'second draft');
+    ok(await waitFor(() => folderBtn('Drafts'), 1000), 'two drafts show the folder immediately');
 
     console.log('\n== stock UI view tracking ==');
     // A user on the stock Mattermost UI never scrolls our message list: opening a channel there

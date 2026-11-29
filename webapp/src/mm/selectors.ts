@@ -176,7 +176,6 @@ const chatMemo = new Memo<ChatSummary>();
 const chatListMemo = new Memo<ChatSummary[]>();
 const contactsMemo = new Memo<MMUser[]>();
 const tabsMemo = new Memo<ChatTab[]>();
-const tabChatsMemo = new Memo<ChatSummary[]>();
 const personalChatsMemo = new Memo<ChatSummary[]>();
 const categoryChatsMemo = new Memo<ChatSummary[]>();
 const searchChatsMemo = new Memo<ChatSummary[]>();
@@ -228,9 +227,10 @@ export function getChatSummary(state: MMState, channelId: string): ChatSummary |
     // Mattermost v6.1+ moved the total message count out of the Channel object in Redux
     // (MM-37021: toClientChannel deletes total_msg_count); it lives in messageCounts now.
     const totalMsgCount = state.entities?.channels?.messageCounts?.[channelId]?.total ?? channel.total_msg_count ?? 0;
+    const manuallyUnread = !!state.entities?.channels?.manuallyUnread?.[channelId];
 
     return chatMemo.get(
-        [channel, myMember, peerUser, getStatus(state, peerIds[0]), membersInChannel, state.entities?.preferences?.myPreferences, cachedPreview?.id, cachedPreview?.create_at, totalMsgCount],
+        [channel, myMember, peerUser, getStatus(state, peerIds[0]), membersInChannel, state.entities?.preferences?.myPreferences, cachedPreview?.id, cachedPreview?.create_at, totalMsgCount, manuallyUnread],
         () => {
             const unread = Math.max(0, totalMsgCount - (myMember?.msg_count || 0));
             const mentions = myMember?.mention_count || 0;
@@ -280,7 +280,7 @@ export function getChatSummary(state: MMState, channelId: string): ChatSummary |
                 unread,
                 mentions,
                 muted: isMutedForMe(state, channelId),
-                manuallyUnread: !!state.entities?.channels?.manuallyUnread?.[channelId],
+                manuallyUnread,
                 lastPostAt: channel.last_post_at || channel.create_at,
                 lastViewedAt: myMember?.last_viewed_at || 0,
                 status,
@@ -462,7 +462,7 @@ export function getTabChats(state: MMState, tabId: string, config: FolderConfig 
     if (!category) {
         return getAllChats(state);
     }
-    return tabChatsMemo.get([category, state.entities?.channels?.myMembers, state.entities?.users], () => getChatsForCategory(state, category));
+    return getChatsForCategory(state, category);
 }
 
 // Unread message total of every folder tab, so the whole tab row can be badged at once.

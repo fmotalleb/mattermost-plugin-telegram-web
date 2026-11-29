@@ -8,7 +8,7 @@ import {newFolderId, saveFolderEdit} from '../mm/folders';
 import type {FolderEdit, PersonalFolder} from '../mm/folders';
 import {api} from '../mm/api';
 import {useScheduledPosts} from '../mm/scheduled';
-import {ACCENTS, THEME_LABELS, updateSettings, WALLPAPER_LABELS} from '../mm/settings';
+import {ACCENTS, FONT_SIZE_MAX, FONT_SIZE_MIN, THEME_LABELS, updateSettings, WALLPAPER_LABELS} from '../mm/settings';
 import type {AccentName, ThemeName, WallpaperName} from '../mm/settings';
 import {getAllChats, getContacts, getCurrentTeamId, getMyId, searchContactCandidates} from '../mm/selectors';
 import {useSelector} from '../mm/store';
@@ -355,6 +355,14 @@ export function SettingsModal() {
                             ))}
                         </div>
                     </div>
+                    {(['chatListFontSize', 'messageFontSize'] as const).map((key) => (
+                        <label key={key} className="tgw-field tgw-font-size-field">
+                            <span>{key === 'chatListFontSize' ? 'Chat list font size' : 'Message font size'}</span>
+                            <input type="range" min={FONT_SIZE_MIN} max={FONT_SIZE_MAX} value={settings[key]} aria-valuetext={settings[key] + ' pixels'}
+                                onChange={(event) => updateSettings({[key]: Number(event.target.value)})}/>
+                            <span aria-hidden="true">{settings[key]} px</span>
+                        </label>
+                    ))}
                     <label className="tgw-field tgw-field-check">
                         <input type="checkbox" checked={settings.compactMode} onChange={(event) => updateSettings({compactMode: event.target.checked})}/>
                         <span>Compact message list</span>

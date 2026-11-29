@@ -11,7 +11,7 @@ updateSettings({mode: 'on'});
 saveComposerDraft('channel-dm', 'saved before chat opened');
 const root = ReactDOM.createRoot(container);
 root.render(React.createElement(TelegramUI));
-const wait = async (fn) => { for (let n = 0; n < 70 && !fn(); n++) await tick(30); return fn(); };
+const wait = async (fn, attempts = 70) => { for (let n = 0; n < attempts && !fn(); n++) await tick(30); return fn(); };
 const fire = (node, type, button = 0) => node?.dispatchEvent(new dom.window.MouseEvent(type, {bubbles: true, cancelable: true, button}));
 const type = async (node, value) => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(node, value);
@@ -60,6 +60,8 @@ const type = async (node, value) => {
     const previousFetches = draftFetches();
     clearComposerDraft(ids.TOWN);
     await wait(() => draftFetches() > previousFetches);
+    const draftsTab = () => Array.from(document.querySelectorAll('.tgw-folder')).find((tab) => tab.textContent.startsWith('Drafts'));
+    ok(await wait(draftsTab, 150), 'the synced draft makes Drafts visible');
     const originalDelete = api.deleteDraft;
     let finishDelete;
     const deleteGate = new Promise((resolve) => { finishDelete = resolve; });
@@ -69,8 +71,7 @@ const type = async (node, value) => {
     ok(await wait(() => !getComposerDraft(ids.DM)?.show && main.value === '' && area.value === ''), 'clearing the input removes the local draft from both composers');
     const refreshedBeforeDelete = await wait(() => draftFetches() > fetchesBeforeClear);
     finishDelete();
-    const draftsTab = () => Array.from(document.querySelectorAll('.tgw-folder')).find((tab) => tab.textContent.startsWith('Drafts'));
-    const deleted = await wait(() => !draftsTab() && calls.includes(`DELETE /users/me/channels/${ids.DM}/drafts`));
+    const deleted = await wait(() => !draftsTab() && calls.includes(`DELETE /users/me/channels/${ids.DM}/drafts`), 150);
     ok(refreshedBeforeDelete && deleted, 'clearing the input deletes the synced draft even if the sidebar refreshes before deletion finishes');
     api.deleteDraft = originalDelete;
 

@@ -12,6 +12,7 @@
  *   TGW_PREVIEW_ONLY=1 npm run test:browser   (Markdown preview and list markers)
  *   TGW_THREAD_TIMES_ONLY=1 npm run test:browser   (thread timestamps and narrow layout)
  *   TGW_SIDEBAR_ONLY=1 npm run test:browser   (desktop and mobile sidebar layout)
+ *   TGW_CHAT_DENSITY_ONLY=1 npm run test:browser   (font preferences and overlay scrollbars)
  */
 
 const fs = require('fs');
@@ -163,6 +164,21 @@ window.fetch = ${String(global.fetch)};
 const fixtureFetch = window.fetch;
 window.fetch = (url, options) => /^\\/api\\/v4\\/files\\/browser-(pdf|text)$/.test(String(url))
     ? nativeFetch(url, options) : fixtureFetch(url, options);
+if (${Boolean(process.env.TGW_CHAT_DENSITY_ONLY)}) {
+    const fetch = window.fetch;
+    window.fetch = async (url, options) => {
+        const response = await fetch(url, options);
+        const path = new URL(url, location.origin).pathname;
+        if (path === '/api/v4/users/me/preferences') {
+            if (options?.method === 'PUT') {
+                sessionStorage.setItem('browser-preferences', options.body);
+                return response;
+            }
+            return new Response(sessionStorage.getItem('browser-preferences') || '[]');
+        }
+        return response;
+    };
+}
 
 // --- the fake redux store ------------------------------------------------------------------------
 function revive(value) {
@@ -598,24 +614,106 @@ class CDP {
                 document.querySelector('.tgw-root').classList.remove('tgw-compact');
                 return {normal, compact};
             })()`);
-            ok(heights.normal < 64 && heights.compact < heights.normal, `compact mode reduces chat row height (${JSON.stringify(heights)})`);
+            ok(Math.abs(heights.compact - 52) <= 1 && heights.compact < heights.normal, `compact rows are about 52px (${JSON.stringify(heights)})`);
             await cdp.eval(`(() => {
-                const body = document.querySelector('.tgw-sidebar-body');
-                body.style.height = '100px';
-                body.scrollTop = 40;
+                for (let i = 0; i < 8; i++) {
+                    const reply = {...posts.p1, id: 'density-reply-' + i, root_id: 'p1', create_at: Date.now() + i, message: 'Thread reply ' + i, metadata: {}};
+                    window.__wsHandlers.posted({data: {post: JSON.stringify(reply)}});
+                }
             })()`);
-            await cdp.waitFor('!!document.querySelector(".tgw-chat-scrollbar-visible")', 3000, 'overlay appears while scrolling');
+            const thread = '[data-post-id="p1"] .tgw-thread-link';
+            await cdp.waitFor(`!!document.querySelector('${thread}')`);
+            await cdp.eval(`document.querySelector('${thread}').click()`);
+            await cdp.waitFor('document.querySelectorAll(".tgw-thread-post").length >= 9', 5000, 'thread contents');
+            for (const [viewport, scroller] of [
+                ['.tgw-sidebar-viewport', '.tgw-sidebar-body'],
+                ['.tgw-chat .tgw-messages-wrap', '.tgw-chat .tgw-messages'],
+                ['.tgw-thread-panel .tgw-messages-wrap', '.tgw-thread-body'],
+            ]) {
+                await cdp.eval(`(() => {
+                    document.querySelector('${viewport}').style.maxHeight = '100px';
+                    document.querySelector('${scroller}').scrollTop = 40;
+                })()`);
+                const visible = `!!document.querySelector('${viewport} .tgw-chat-scrollbar-visible')`;
+                await cdp.waitFor(visible, 3000, `overlay appears while scrolling ${scroller}`);
+                ok(await cdp.eval(`(() => {
+                    const body = document.querySelector('${scroller}');
+                    const thumb = document.querySelector('${viewport} .tgw-chat-scrollbar');
+                    const box = body.getBoundingClientRect();
+                    const bar = thumb.getBoundingClientRect();
+                    return body.clientWidth === body.offsetWidth && bar.left > box.left && bar.right < box.right;
+                })()`), `scrollbar overlays ${scroller} without reserving width`);
+                const {x, y, scrollTop} = await cdp.eval(`(() => {
+                    const rect = document.querySelector('${viewport} .tgw-chat-scrollbar').getBoundingClientRect();
+                    return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, scrollTop: document.querySelector('${scroller}').scrollTop};
+                })()`);
+                await cdp.send('Input.dispatchMouseEvent', {type: 'mousePressed', button: 'left', buttons: 1, x, y, clickCount: 1});
+                await sleep(2150);
+                ok(await cdp.eval(visible), `held thumb stays visible in ${scroller}`);
+                await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', button: 'left', buttons: 1, x, y: y - 8});
+                ok(await cdp.eval(`document.querySelector('${scroller}').scrollTop < ${scrollTop}`), `dragging the thumb scrolls ${scroller}`);
+                await cdp.send('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'left', buttons: 0, x, y: y - 8, clickCount: 1});
+                await sleep(1750);
+                ok(await cdp.eval(visible), `thumb remains visible for the idle delay after release in ${scroller}`);
+                await cdp.waitFor(`!(${visible})`, 1200, `idle overlay hides in ${scroller}`);
+                await cdp.eval(`document.querySelector('${scroller}').scrollTop = 0`);
+                await cdp.eval(`document.querySelector('${scroller}').scrollTop = 40`);
+                await cdp.waitFor(visible, 3000, `overlay returns on subsequent scroll in ${scroller}`);
+            }
+            await cdp.clickSelector('.tgw-menu-button');
+            await cdp.eval("Array.from(document.querySelectorAll('.tgw-menu-item')).find(el => el.textContent === 'Settings').click()");
+            await cdp.waitFor('document.querySelectorAll(".tgw-font-size-field input").length === 2');
+            const setFontSizes = (chatSize, messageSize) => cdp.eval(`(() => {
+                const inputs = document.querySelectorAll('.tgw-font-size-field input');
+                [${chatSize}, ${messageSize}].forEach((value, index) => {
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inputs[index], value);
+                    inputs[index].dispatchEvent(new Event('input', {bubbles: true}));
+                });
+            })()`);
+            await setFontSizes(18, 21);
+            const sizesMatch = "getComputedStyle(document.querySelector('.tgw-chat-row-title')).fontSize === '18px' && getComputedStyle(document.querySelector('.tgw-message-text')).fontSize === '21px'";
+            await cdp.waitFor(sizesMatch, 3000, 'independent font sizes apply');
+            await cdp.eval("Array.from(document.querySelectorAll('.tgw-field-check')).find(el => el.textContent.includes('Compact message list')).click()");
+            ok(await cdp.waitFor("!!document.querySelector('.tgw-compact') && " + sizesMatch), 'compact spacing preserves the selected font sizes');
+            ok(await cdp.eval("getComputedStyle(document.querySelector('.tgw-thread-body .tgw-message-text')).fontSize === '21px'"), 'the message font size applies in threads');
+            await cdp.waitFor(`(() => {
+                const settings = JSON.parse(JSON.parse(sessionStorage.getItem('browser-preferences') || '[]')[0]?.value || '{}');
+                return settings.chatListFontSize === 18 && settings.messageFontSize === 21 && settings.compactMode;
+            })()`, 3000, 'font sizes saved to the current user preference');
+            await cdp.eval(`localStorage.removeItem('tgw.settings.com.telegramweb.ui.fonts.' + ME)`);
+            await cdp.send('Page.reload', {});
+            await cdp.waitFor("!!document.querySelector('.tgw-compact .tgw-message-text') && " + sizesMatch, 15000, 'font sizes restored from the user preference');
+            await cdp.send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 1, mobile: false});
+            await cdp.waitFor('!!document.querySelector(".tgw-shell-mobile")');
+            if (await cdp.eval('!!document.querySelector(".tgw-shell-chat-open")')) await cdp.clickSelector('.tgw-back-button');
+            await cdp.clickSelector('.tgw-menu-button');
+            await cdp.eval("Array.from(document.querySelectorAll('.tgw-menu-item')).find(el => el.textContent === 'Settings').click()");
+            await cdp.waitFor('document.querySelectorAll(".tgw-font-size-field input").length === 2');
+            for (const size of [12, 22]) {
+                await setFontSizes(size, size);
+                await cdp.waitFor(`getComputedStyle(document.querySelector('.tgw-chat-row-title')).fontSize === '${size}px'`);
+                ok(await cdp.eval(`(() => {
+                    const row = document.querySelector('.tgw-chat-row');
+                    const body = row.querySelector('.tgw-chat-row-body');
+                    const footer = document.querySelector('.tgw-user-panel');
+                    const addButton = footer.querySelector('.tgw-folder-add');
+                    const icon = document.querySelector('.tgw-folders .tgw-folder-icon svg');
+                    return row.clientHeight >= 52 && row.scrollWidth === row.clientWidth && body.clientHeight <= row.clientHeight &&
+                        icon.getBoundingClientRect().width === 32 && addButton.getBoundingClientRect().right <= footer.getBoundingClientRect().right;
+                })()`), `mobile rows and footer fit at ${size}px`);
+            }
+            await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape'});
+            await cdp.waitFor('!document.querySelector(".tgw-modal")');
+            await cdp.clickSelector('.tgw-chat-row-active');
+            await cdp.waitFor('!!document.querySelector(".tgw-shell-chat-open .tgw-message-text")');
             ok(await cdp.eval(`(() => {
-                const body = document.querySelector('.tgw-sidebar-body');
-                const thumb = document.querySelector('.tgw-chat-scrollbar');
-                const box = body.getBoundingClientRect();
-                const bar = thumb.getBoundingClientRect();
-                return body.clientWidth === body.offsetWidth && bar.left > box.left && bar.right < box.right;
-            })()`), 'scrollbar overlays the list without reserving width');
-            await sleep(2200);
-            ok(await cdp.eval('!document.querySelector(".tgw-chat-scrollbar-visible")'), 'scrollbar hides after two seconds without scrolling');
-            await cdp.eval('document.querySelector(".tgw-sidebar-body").scrollTop = 0');
-            await cdp.waitFor('!!document.querySelector(".tgw-chat-scrollbar-visible")', 3000, 'overlay returns on subsequent scroll');
+                const chat = document.querySelector('.tgw-chat');
+                const message = chat.querySelector('.tgw-message-text');
+                const composer = chat.querySelector('textarea');
+                return getComputedStyle(message).fontSize === '22px' && getComputedStyle(composer).fontSize === '22px' &&
+                    message.getBoundingClientRect().right <= chat.getBoundingClientRect().right &&
+                    composer.getBoundingClientRect().right <= chat.getBoundingClientRect().right;
+            })()`), 'mobile messages and composer fit at 22px');
             report('CHAT DENSITY BROWSER TEST');
             return;
         }
@@ -633,7 +731,8 @@ class CDP {
             };
             ok(await cdp.eval(sidebar(420)), 'desktop starts at 420px');
             ok(await cdp.eval(`(() => {const rail = document.querySelector('.tgw-folders'); return rail.clientWidth === 71 &&
-                getComputedStyle(rail).flexDirection === 'column' && !!rail.querySelector('[data-folder-id="cat-dm"] svg');})()`), 'desktop folders are a 72px vertical strip with icons');
+                getComputedStyle(rail).flexDirection === 'column' && rail.querySelector('[data-folder-id="cat-dm"] svg').getBoundingClientRect().width === 32 &&
+                document.querySelector('.tgw-folder-add').getBoundingClientRect().top >= rail.getBoundingClientRect().bottom;})()`), 'desktop folders are a 72px vertical strip with icons');
             await dragGrip(50);
             await cdp.waitFor(sidebar(470), 3000, 'pointer drag expands the list');
             await cdp.clickSelector('.tgw-sidebar-toggle');
