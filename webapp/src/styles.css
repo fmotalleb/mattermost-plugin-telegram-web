@@ -1893,6 +1893,7 @@
 .tgw-post-attachment { min-width: 0; padding: 8px 10px; border-left: 3px solid var(--tgw-border); border-radius: 3px; background: var(--tgw-bg-secondary); }
 .tgw-post-attachment-author, .tgw-post-attachment-footer { color: var(--tgw-text-secondary); font-size: 12px; }
 .tgw-post-attachment-title { font-weight: 600; margin: 2px 0; }
+.tgw-post-attachment-details > summary { display: list-item; cursor: pointer; }
 .tgw-post-attachment a { color: var(--tgw-link); }
 .tgw-post-attachment-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
 .tgw-post-attachment-field { min-width: 0; }

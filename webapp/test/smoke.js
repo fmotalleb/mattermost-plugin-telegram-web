@@ -50,6 +50,7 @@ async function waitFor(predicate, timeout = 1500) {
     }
 }
 
+posts.p4.props = {...posts.p4.props, attachments: [{author_name: 'node_exporter', title: 'Details', text: 'Disk usage exceeded the threshold.'}]};
 const root = ReactDOMClient.createRoot(container);
 root.render(React.createElement(TelegramUI));
 
@@ -64,6 +65,13 @@ root.render(React.createElement(TelegramUI));
     ok(body.includes('Town Square'), 'public group listed');
     ok(body.includes('Work stuff'), 'custom Mattermost category exposed as a folder');
     ok(body.includes('Mia Meyer'), 'user panel shows the current user');
+    const alertDetails = await waitFor(() => document.querySelector('[data-post-id="p4"] .tgw-post-attachment-details'));
+    const detailsToggle = alertDetails?.querySelector('summary');
+    ok(alertDetails?.open === false && detailsToggle?.textContent === 'Details', 'alert details start collapsed under the attachment title');
+    detailsToggle?.click();
+    ok(alertDetails?.open && alertDetails.querySelector('.tgw-post-attachment-text')?.textContent.includes('Disk usage exceeded'), 'opening Details reveals the extra text');
+    detailsToggle?.click();
+    ok(alertDetails?.open === false, 'alert details can be collapsed again');
     ok(searchChats(state, 'Direct').every((chat) => chat.title !== 'Direct message'),
         'searching Direct does not return DMs with the generic fallback title');
     const folderBtn = (label) => Array.from(document.querySelectorAll('.tgw-folder'))
