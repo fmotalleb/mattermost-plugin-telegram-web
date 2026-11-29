@@ -1,6 +1,6 @@
 {
     "name": "mattermost-plugin-telegram-web",
-    "version": "0.6.0",
+    "version": "0.8.2",
     "description": "Telegram Web style UI for Mattermost (webapp plugin)",
     "private": true,
     "scripts": {
