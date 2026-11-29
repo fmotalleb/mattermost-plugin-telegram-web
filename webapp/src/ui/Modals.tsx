@@ -4,6 +4,8 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {canSaveFileAs, saveFileAs} from '../mm/file-download';
 import {filePreviewKind} from '../mm/file-preview';
+import {newFolderId, saveFolderEdit} from '../mm/folders';
+import type {FolderEdit, PersonalFolder} from '../mm/folders';
 import {api} from '../mm/api';
 import {useScheduledPosts} from '../mm/scheduled';
 import {ACCENTS, THEME_LABELS, updateSettings, WALLPAPER_LABELS} from '../mm/settings';
@@ -16,7 +18,7 @@ import {useTg} from './context';
 import {PDFPreview} from './PDFPreview';
 import {overlayRoot} from './portal';
 import {Avatar, IconClose, IconDownload} from './primitives';
-import {customFolderIcon, folderIconChoices} from './FolderIcons';
+import {customFolderIcon, folderIcon, folderIconChoices} from './FolderIcons';
 
 export function ModalShell({title, children, footer, width = 460, onClose, manageFocus = false}: {title: string; children: React.ReactNode; footer?: React.ReactNode; width?: number; onClose: () => void; manageFocus?: boolean}) {
     const dialog = useRef<HTMLDivElement>(null);
@@ -25,7 +27,7 @@ export function ModalShell({title, children, footer, width = 460, onClose, manag
     React.useLayoutEffect(() => {
         if (!manageFocus) return;
         const previous = document.activeElement as HTMLElement;
-        const controls = () => Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input, textarea, [tabindex="0"]') || []);
+        const controls = () => Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') || []);
         controls()[0]?.focus();
         const onKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
@@ -143,9 +145,166 @@ function MemberPicker({selected, onChange, exclude, placeholder}: {selected: str
     );
 }
 
+function useFolderSave() {
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+    const pending = useRef(false);
+    const save = async (edit: FolderEdit, onSuccess?: () => void) => {
+        if (pending.current) return;
+        pending.current = true;
+        setSaving(true);
+        setError('');
+        try {
+            await saveFolderEdit(edit);
+            onSuccess?.();
+        } catch (failure) {
+            const message = failure instanceof Error ? failure.message : 'Please try again.';
+            setError('Folder changes did not sync. ' + message);
+        } finally {
+            pending.current = false;
+            setSaving(false);
+        }
+    };
+    return {save, saving, error};
+}
+
+function ManageFoldersModal() {
+    const {actions, ui, tabs, folders} = useTg();
+    const {save, saving, error} = useFolderSave();
+    const payload = ui.modalPayload;
+    const close = () => {
+        if (saving) return;
+        if (payload?.fromSettings) actions.openModal('settings');
+        else actions.closeModal();
+    };
+    return <ModalShell title="Manage folders" manageFocus onClose={close} width={500}
+        footer={<button type="button" className="tgw-button" disabled={saving}
+            onClick={() => actions.openModal('folderEditor', {fromManager: true, fromSettings: payload?.fromSettings})}>Create folder</button>}>
+        {error && <p role="alert">{error}</p>}
+        <ul className="tgw-folder-manager">
+            {tabs.map((tab, index) => {
+                const Icon = folderIcon(tab);
+                const visible = tab.available !== false && !folders.hidden.includes(tab.id);
+                const move = (offset: number) => void save({
+                    action: 'move', id: tab.id, anchor: tabs[index + offset].id, after: offset > 0,
+                    baseline: tabs.map((entry) => entry.id),
+                });
+                return <li key={tab.id} className="tgw-folder-manager-row">
+                    <Icon size={20}/>
+                    <span className="tgw-folder-manager-name" dir="auto">{tab.label}</span>
+                    <label className="tgw-folder-visibility">
+                        <input type="checkbox" checked={visible} disabled={saving} aria-label={`Show ${tab.label}`}
+                            onChange={(event) => void save({action: 'visibility', id: tab.id, hidden: !event.target.checked})}/>
+                        <span>Show</span>
+                    </label>
+                    <button type="button" className="tgw-icon-button" disabled={saving || index === 0}
+                        aria-label={`Move ${tab.label} up`} onClick={() => move(-1)}>↑</button>
+                    <button type="button" className="tgw-icon-button" disabled={saving || index === tabs.length - 1}
+                        aria-label={`Move ${tab.label} down`} onClick={() => move(1)}>↓</button>
+                    {tab.kind === 'personal' && <button type="button" className="tgw-button tgw-button-secondary" disabled={saving}
+                        aria-label={`Edit ${tab.label}`} onClick={() => actions.openModal('folderEditor', {
+                            id: tab.id, fromManager: true, fromSettings: payload?.fromSettings,
+                        })}>Edit</button>}
+                    {tab.type === 'custom' && <select className="tgw-input tgw-folder-manager-icon" disabled={saving}
+                        aria-label={tab.label + ' folder icon'} value={customFolderIcon(tab.icon).id}
+                        onChange={(event) => void save({action: 'icon', id: tab.id, icon: event.target.value})}>
+                        {folderIconChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+                    </select>}
+                </li>;
+            })}
+        </ul>
+    </ModalShell>;
+}
+
+function FolderEditorModal({folder, missing}: {folder?: PersonalFolder; missing: boolean}) {
+    const {actions, ui} = useTg();
+    const {save, saving, error} = useFolderSave();
+    const [initial] = useState(folder);
+    const [id] = useState(() => folder?.id || newFolderId());
+    const [name, setName] = useState(folder?.name || '');
+    const [icon, setIcon] = useState(folder?.icon || 'folder');
+    const [selected, setSelected] = useState(() => new Set(folder?.channels || []));
+    const [term, setTerm] = useState('');
+    const [confirmDelete, setConfirmDelete] = useState(false);
+    const chats = useSelector(getAllChats);
+    const query = term.trim().toLowerCase();
+    const matches = chats.filter((chat) => chat.title.toLowerCase().includes(query) || chat.teamName?.toLowerCase().includes(query));
+    const payload = ui.modalPayload;
+    const close = () => {
+        if (saving) return;
+        if (payload?.fromManager) actions.openModal('folders', {fromSettings: payload?.fromSettings});
+        else actions.closeModal();
+    };
+    const submit = () => {
+        const previous = new Set(initial?.channels || []);
+        void save({
+            action: initial ? 'update' : 'create',
+            id,
+            name: !initial || name.trim() !== initial.name ? name.trim() : undefined,
+            icon: !initial || icon !== initial.icon ? icon : undefined,
+            add: Array.from(selected).filter((id) => !previous.has(id)),
+            remove: Array.from(previous).filter((id) => !selected.has(id)),
+        }, () => {
+            if (!initial) {
+                actions.setTab(id);
+                actions.closeModal();
+            } else close();
+        });
+    };
+    const selectedCount = chats.filter((chat) => selected.has(chat.id)).length;
+
+    return <ModalShell title={initial || missing ? 'Edit folder' : 'Create folder'} manageFocus onClose={close} width={500}
+        footer={!missing && (confirmDelete ? <>
+            <button type="button" className="tgw-button tgw-button-secondary" disabled={saving}
+                onClick={() => setConfirmDelete(false)}>Cancel</button>
+            <button type="button" className="tgw-button tgw-button-danger" disabled={saving}
+                onClick={() => void save({action: 'delete', id}, close)}>Delete folder</button>
+        </> : <>
+            {initial && <button type="button" className="tgw-button tgw-button-secondary" disabled={saving}
+                onClick={() => setConfirmDelete(true)}>Delete folder</button>}
+            <button type="submit" form="tgw-folder-edit" className="tgw-button" disabled={saving || !name.trim()}>
+                {saving ? 'Saving…' : initial ? 'Save changes' : 'Create folder'}
+            </button>
+        </>)}>
+        {error && <p role="alert">{error}</p>}
+        {missing ? <p role="status">This folder was removed in another session.</p> :
+            confirmDelete ? <p>Delete this folder? Its chats will stay in your chat list.</p> :
+            <form id="tgw-folder-edit" className="tgw-folder-editor" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+                <label className="tgw-field">
+                    <span>Folder name</span>
+                    <input className="tgw-input" dir="auto" maxLength={80} value={name} onChange={(event) => setName(event.target.value)} required/>
+                </label>
+                <label className="tgw-field">
+                    <span>Icon</span>
+                    <select className="tgw-input" value={icon} onChange={(event) => setIcon(event.target.value)}>
+                        {folderIconChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+                    </select>
+                </label>
+                <input className="tgw-input" type="search" aria-label="Search chats" placeholder="Search chats" value={term}
+                    onChange={(event) => setTerm(event.target.value)}/>
+                <div className="tgw-folder-picker" role="group" aria-label="Folder chats">
+                    {matches.map((chat) => <label key={chat.id} className="tgw-folder-picker-row">
+                        <input type="checkbox" checked={selected.has(chat.id)} onChange={(event) => {
+                            const checked = event.target.checked;
+                            setSelected((current) => {
+                                const next = new Set(current);
+                                if (checked) next.add(chat.id);
+                                else next.delete(chat.id);
+                                return next;
+                            });
+                        }}/>
+                        <span dir="auto">{chat.title}</span>
+                        {chat.teamName && <small dir="auto">{chat.teamName}</small>}
+                    </label>)}
+                    {!matches.length && <div className="tgw-empty-list">No chats found</div>}
+                </div>
+                <div aria-live="polite">{selectedCount} selected</div>
+            </form>}
+    </ModalShell>;
+}
+
 export function SettingsModal() {
-    const {actions, settings, tabs} = useTg();
-    const customFolders = tabs.filter((tab) => tab.type === 'custom');
+    const {actions, settings} = useTg();
     return (
         <ModalShell title="Settings" onClose={actions.closeModal} width={480}>
             <div className="tgw-settings">
@@ -234,22 +393,12 @@ export function SettingsModal() {
                     </label>
                     <label className="tgw-field tgw-field-check">
                         <input type="checkbox" checked={settings.folderTabs} onChange={(event) => updateSettings({folderTabs: event.target.checked})}/>
-                        <span>Show folders (Mattermost categories)</span>
+                        <span>Show folder bar</span>
                     </label>
-                    {customFolders.length > 0 && <div className="tgw-folder-icon-settings">
-                        <div className="tgw-settings-label">Folder icons</div>
-                        {customFolders.map((folder) => {
-                            const {Icon, id} = customFolderIcon(settings.folderIcons?.[folder.id]);
-                            return <label key={folder.id} className="tgw-field tgw-folder-icon-field">
-                                <span dir="auto">{folder.label}</span>
-                                <Icon size={20}/>
-                                <select className="tgw-input" aria-label={folder.label + ' folder icon'} value={id} onChange={(event) =>
-                                    updateSettings({folderIcons: {...settings.folderIcons, [folder.id]: event.target.value}})}>
-                                    {folderIconChoices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
-                                </select>
-                            </label>;
-                        })}
-                    </div>}
+                    <div className="tgw-field">
+                        <button type="button" className="tgw-button tgw-button-secondary"
+                            onClick={() => actions.openModal('folders', {fromSettings: true})}>Manage folders</button>
+                    </div>
                     <label className="tgw-field tgw-field-check">
                         <input type="checkbox" checked={settings.jalali} onChange={(event) => updateSettings({jalali: event.target.checked})}/>
                         <span>Jalali (Solar Hijri) dates</span>
@@ -795,7 +944,7 @@ export function FilePreviewModal({file}: {file: MMFileInfo}) {
 }
 
 export function Modals() {
-    const {ui} = useTg();
+    const {ui, folders, me} = useTg();
     switch (ui.modal) {
     case 'filePreview':
         return ui.modalPayload?.file ? <FilePreviewModal key={ui.modalPayload.file.id} file={ui.modalPayload.file}/> : null;
@@ -805,6 +954,13 @@ export function Modals() {
         return <ChannelNotificationsModal key={ui.modalPayload?.channelId} payload={ui.modalPayload}/>;
     case 'userProfile':
         return <UserProfileModal key={ui.modalPayload?.userId || ui.modalPayload?.username} payload={ui.modalPayload || {}}/>;
+    case 'folders':
+        return <ManageFoldersModal key={me?.id}/>;
+    case 'folderEditor': {
+        const id = ui.modalPayload?.id;
+        const folder = folders.personal.find((entry) => entry.id === id);
+        return <FolderEditorModal key={`${me?.id}:${id || 'new'}`} folder={folder} missing={!!id && !folder}/>;
+    }
     case 'settings':
         return <SettingsModal/>;
     case 'newContact':

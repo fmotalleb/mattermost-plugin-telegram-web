@@ -3,6 +3,7 @@
 
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {getFolderConfig, refreshFolders, startFolders, subscribeFolders} from '../mm/folders';
 import {api} from '../mm/api';
 import {canSaveFileAs, saveFileAs} from '../mm/file-download';
 import {getBlock, getReactions, loadChannel, receivePost, receiveReaction} from '../mm/posts';
@@ -111,16 +112,24 @@ export function TelegramUI() {
     }, []);
 
     const me = useSelector((state) => state.entities?.users?.profiles?.[state.entities?.users?.currentUserId]);
-    const tabs = useSelector(getTabs);
+    const userId = useSelector(getMyId);
+    const [, renderFolders] = useState(0);
+    useEffect(() => {
+        const unsubscribe = subscribeFolders(() => renderFolders((revision) => revision + 1));
+        const stop = startFolders(userId);
+        return () => { unsubscribe(); stop(); };
+    }, [userId]);
+    const folders = getFolderConfig();
+    const tabs = useSelector((state) => getTabs(state, folders));
     const timeFormat = useSelector(getTimeFormat);
     const mmCurrentChannelId = useSelector((state) => state.entities?.channels?.currentChannelId);
     const channel = useSelector((state) => (ui.selectedChannelId ? state.entities?.channels?.channels?.[ui.selectedChannelId] : undefined));
     const connection = useSelector((state) => state.websocket?.connected);
     useEffect(() => {
-        const refresh = () => invalidateTodos();
+        const refresh = () => { invalidateTodos(); void refreshFolders(); };
         window.addEventListener('focus', refresh);
         window.addEventListener('online', refresh);
-        refresh();
+        invalidateTodos();
         return () => { window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh); };
     }, [connection]);
     const [fallbackChannel, setFallbackChannel] = useState<MMChannel | undefined>(undefined);
@@ -407,11 +416,12 @@ export function TelegramUI() {
         ui,
         actions,
         tabs,
+        folders,
         me,
         timeFormat,
         channel: activeChannel,
         isMobile,
-    }), [settings, ui, actions, tabs, me, timeFormat, activeChannel, isMobile]);
+    }), [settings, ui, actions, tabs, folders, me, timeFormat, activeChannel, isMobile]);
 
     if (settings.mode !== 'on') {
         return null;

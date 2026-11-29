@@ -2,11 +2,12 @@
 
 import {createContext, useContext} from 'react';
 import type {PluginSettings} from '../mm/settings';
+import type {FolderConfig} from '../mm/folders';
 import type {ChatTab} from '../mm/selectors';
 import type {MMChannel, MMFileInfo, MMPost, MMScheduledPost, MMUser} from '../mm/types';
 import type {TimeFormat} from '../mm/utils';
 
-export type ModalKind = null | 'filePreview' | 'scheduledMessages' | 'channelNotifications' | 'userProfile' | 'settings' | 'newGroup' | 'newChannel' | 'newContact' | 'channelInfo' | 'addMembers' | 'userPicker' | 'forward';
+export type ModalKind = null | 'filePreview' | 'scheduledMessages' | 'channelNotifications' | 'userProfile' | 'settings' | 'folders' | 'folderEditor' | 'newGroup' | 'newChannel' | 'newContact' | 'channelInfo' | 'addMembers' | 'userPicker' | 'forward';
 
 export interface ConfirmDialog {
     title: string;
@@ -82,6 +83,7 @@ export interface TgContextValue {
     ui: TgUIState;
     actions: TgActions;
     tabs: ChatTab[];
+    folders: FolderConfig;
     me?: MMUser;
     timeFormat: TimeFormat;
     channel?: MMChannel;

@@ -20,7 +20,6 @@ import {
     searchContactCandidates,
 } from '../mm/selectors';
 import type {ChatSummary} from '../mm/selectors';
-import type {ChatTab} from '../mm/selectors';
 import {getStatus, getTeams as teamsSelector, getUser} from '../mm/selectors';
 import {getState, useSelector} from '../mm/store';
 import type {MMPost} from '../mm/types';
@@ -31,7 +30,8 @@ import {markChannelUnreadFromLastPost} from '../mm/unread';
 import {setChannelFavorite} from '../mm/favorites';
 import {clearComposerDraft, selectChannelDrafts, subscribeSyncedDraftDeletion} from '../mm/drafts';
 import {useTodoCounts} from '../mm/todos';
-import {updateSettings} from '../mm/settings';
+import {saveFolderEdit} from '../mm/folders';
+import type {FolderEdit} from '../mm/folders';
 import {ChatList} from './ChatList';
 import {ChatListScrollbar} from './ChatListScrollbar';
 import {folderIcon} from './FolderIcons';
@@ -40,7 +40,7 @@ import {FOLDER_WIDTH, SidebarDivider, useSidebarSize} from './SidebarSize';
 import {useTg} from './context';
 import {Menu, menuPositionFromElement} from './menu';
 import type {MenuEntry} from './menu';
-import {Avatar, IconBell, IconMenu, IconMattermost, IconMute, IconNewChat, IconSearch, IconSettings, IconUser, IconUsers} from './primitives';
+import {Avatar, IconBell, IconMenu, IconMattermost, IconMute, IconNewChat, IconPlus, IconSearch, IconSettings, IconUser, IconUsers} from './primitives';
 
 function SearchResults({term, onContextMenu}: {term: string; onContextMenu: (event: React.MouseEvent, summary: ChatSummary) => void}) {
     const {actions, timeFormat} = useTg();
@@ -206,12 +206,11 @@ export function Sidebar() {
 }
 
 function SidebarContents({myId}: {myId: string}) {
-    const {ui, actions, tabs, timeFormat, settings, me, isMobile} = useTg();
+    const {ui, actions, tabs, timeFormat, settings, folders, me, isMobile} = useTg();
     const size = useSidebarSize(myId, isMobile, settings.folderTabs);
     const [avatarLabel, setAvatarLabel] = useState<{name: string; x: number; y: number} | null>(null);
-    const chats = useSelector((state) => getTabChats(state, ui.activeTabId));
     const allChats = useSelector(getAllChats);
-    const favoriteTab = tabs.find((entry) => entry.kind === 'category' && entry.type === 'favorites');
+    const favoriteTab = tabs.find((entry) => entry.kind === 'category' && entry.type === 'favorites' && entry.available);
     const favoriteChats = useSelector((state) => {
         const category = favoriteTab && getCategory(state, favoriteTab.id);
         return category ? getChatsForCategory(state, category) : null;
@@ -219,8 +218,20 @@ function SidebarContents({myId}: {myId: string}) {
     const todoCounts = useTodoCounts(allChats.map((chat) => chat.id));
     const todoChats = allChats.filter((chat) => todoCounts[chat.id] > 0);
     const openTodos = todoChats.reduce((sum, chat) => sum + todoCounts[chat.id], 0);
-    const tabUnread = useSelector((state) => getTabUnreadCounts(state, tabs));
-    // Drag-to-reorder state of the folder tabs (category tabs only).
+    const [failedMove, setFailedMove] = useState<FolderEdit | null>(null);
+    const [savingMove, setSavingMove] = useState(false);
+    const moveFolder = async (edit: FolderEdit) => {
+        setSavingMove(true);
+        try {
+            await saveFolderEdit(edit);
+            setFailedMove(null);
+        } catch (error) {
+            setFailedMove(edit);
+            actions.toast(error instanceof Error ? error.message : 'Could not save folder order', 'error');
+        } finally {
+            setSavingMove(false);
+        }
+    };
     const [tabDrag, setTabDrag] = useState<string | null>(null);
     const [tabOver, setTabOver] = useState<string | null>(null);
     const contacts = useSelector(getContacts);
@@ -274,16 +285,14 @@ function SidebarContents({myId}: {myId: string}) {
     }, [currentTeamId, draftStorage, draftsRefresh]);
 
     const folderTabs = useMemo(() => {
-        const result = tabs.slice();
-        if (draftEntries.length) {
-            const favoriteIndex = result.findIndex((entry) => entry.kind === 'category' && entry.type === 'favorites');
-            result.splice(favoriteIndex < 0 ? 3 : favoriteIndex + 1, 0, {
-                id: '__drafts', label: 'Drafts', kind: 'drafts', sortOrder: 2,
-            } as ChatTab);
-        }
-        return result;
-    }, [tabs, draftEntries]);
-    const tab = folderTabs.find((entry) => entry.id === ui.activeTabId) || folderTabs[0];
+        const hidden = new Set(folders.hidden);
+        return tabs.filter((entry) => !hidden.has(entry.id) && entry.available !== false &&
+            (entry.kind !== 'drafts' || draftEntries.length > 0));
+    }, [tabs, folders.hidden, draftEntries.length]);
+    const activeFolder = folderTabs.find((entry) => entry.id === ui.activeTabId) || folderTabs[0];
+    const tab = settings.folderTabs ? activeFolder : undefined;
+    const chats = useSelector((state) => getTabChats(state, tab?.id, folders));
+    const tabUnread = useSelector((state) => getTabUnreadCounts(state, folderTabs, folders));
     const draftChats = useMemo(() => {
         const ids = Array.from(new Set(draftEntries.map((draft) => draft.channel_id).filter(Boolean)));
         return ids.map((id) => getChatSummary(getState(), id)).filter(Boolean) as ChatSummary[];
@@ -302,8 +311,9 @@ function SidebarContents({myId}: {myId: string}) {
     };
 
     useEffect(() => {
-        if (ui.activeTabId === '__drafts' && !draftEntries.length) actions.setTab('__all');
-    }, [ui.activeTabId, draftEntries, actions]);
+        const activeId = activeFolder?.id || '__all';
+        if (settings.folderTabs && ui.activeTabId !== activeId) actions.setTab(activeId);
+    }, [ui.activeTabId, activeFolder?.id, settings.folderTabs, actions]);
 
     const markSectionRead = async (sectionChats: ChatSummary[]) => {
         const unread = sectionChats.filter((chat) => chat.unread > 0 || chat.mentions > 0 || chat.manuallyUnread);
@@ -574,11 +584,10 @@ function SidebarContents({myId}: {myId: string}) {
                 <nav className="tgw-folders" aria-label="Chat folders">
                     {folderTabs.map((entry) => {
                         const unread = tabUnread[entry.id] || 0;
-                        const tabChats = settings.quietUnreadCounts ? getTabChats(getState(), entry.id) : [];
+                        const tabChats = settings.quietUnreadCounts ? getTabChats(getState(), entry.id, folders) : [];
                         const priorityUnread = tabChats.reduce((sum, chat) => sum + (chat.type === 'D' ? chat.unread : chat.mentions), 0);
                         const otherUnread = tabChats.some((chat) => chat.type !== 'D' && (chat.unread > 0 || chat.manuallyUnread));
-                        const isCategory = entry.kind === 'category';
-                        const Icon = folderIcon(entry, settings.folderIcons?.[entry.id]);
+                        const Icon = folderIcon(entry);
                         return (
                             <button
                                 type="button"
@@ -586,16 +595,15 @@ function SidebarContents({myId}: {myId: string}) {
                                 title={entry.label + ' folder'}
                                 data-folder-id={entry.id}
                                 aria-current={entry.id === tab?.id ? 'true' : undefined}
-                                draggable={isCategory}
+                                draggable={!savingMove}
                                 className={`tgw-folder${entry.id === tab?.id ? ' tgw-folder-active' : ''}${tabDrag === entry.id ? ' tgw-folder-dragging' : ''}${tabOver === entry.id ? ' tgw-folder-dragover' : ''}`}
                                 onClick={() => actions.setTab(entry.id)}
-                                // Category tabs reorder by dragging. The order is stored like any
-                                // other setting (user preference + localStorage mirror), while
-                                // getTabs() keeps All/Unread/TODO pinned first and Contacts last.
+                                onContextMenu={(event) => {
+                                    if (entry.kind !== 'personal') return;
+                                    event.preventDefault();
+                                    actions.openModal('folderEditor', {id: entry.id});
+                                }}
                                 onDragStart={(event) => {
-                                    if (!isCategory) {
-                                        return;
-                                    }
                                     setTabDrag(entry.id);
                                     const transfer = (event as any).dataTransfer;
                                     if (transfer) {
@@ -608,7 +616,7 @@ function SidebarContents({myId}: {myId: string}) {
                                     }
                                 }}
                                 onDragOver={(event) => {
-                                    if (!isCategory || !tabDrag || tabDrag === entry.id) {
+                                    if (!tabDrag || tabDrag === entry.id) {
                                         return;
                                     }
                                     event.preventDefault();
@@ -620,16 +628,12 @@ function SidebarContents({myId}: {myId: string}) {
                                     const dragged = tabDrag;
                                     setTabDrag(null);
                                     setTabOver(null);
-                                    if (!isCategory || !dragged || dragged === entry.id) {
+                                    if (savingMove || !dragged || dragged === entry.id) {
                                         return;
                                     }
-                                    const categoryIds = folderTabs.filter((tab) => tab.kind === 'category').map((tab) => tab.id);
-                                    const without = categoryIds.filter((id) => id !== dragged);
-                                    const at = without.indexOf(entry.id);
                                     const rect = event.currentTarget.getBoundingClientRect();
                                     const after = isMobile ? event.clientX > rect.left + rect.width / 2 : event.clientY > rect.top + rect.height / 2;
-                                    without.splice(at + (after ? 1 : 0), 0, dragged);
-                                    updateSettings({tabOrder: without});
+                                    void moveFolder({action: 'move', id: dragged, anchor: entry.id, after, baseline: tabs.map((entry) => entry.id)});
                                 }}
                                 onDragEnd={() => {
                                     setTabDrag(null);
@@ -651,6 +655,13 @@ function SidebarContents({myId}: {myId: string}) {
                             </button>
                         );
                     })}
+                    {failedMove && <button type="button" className="tgw-folder tgw-folder-retry" disabled={savingMove}
+                        onClick={() => void moveFolder(failedMove)}>Retry order</button>}
+                    <button type="button" className="tgw-folder tgw-folder-add" aria-label="Create folder" title="Create folder"
+                        onClick={() => actions.openModal('folderEditor')}>
+                        <span className="tgw-folder-icon"><IconPlus size={23}/></span>
+                        <span className="tgw-folder-label">Add folder</span>
+                    </button>
                 </nav>
             )}
 
@@ -703,12 +714,16 @@ function SidebarContents({myId}: {myId: string}) {
                         selectedChannelId={ui.selectedChannelId}
                         onSelect={(id) => actions.openChat(id)}
                         onContextMenu={contextMenuForChat}
-                        showTeamNames={tab?.kind === 'all'}
-                        groupAllChats={tab?.kind === 'all'}
+                        showTeamNames={!tab || tab.kind === 'all' || tab.kind === 'personal'}
+                        groupAllChats={!tab || tab.kind === 'all'}
                         reorderable={tab?.kind === 'category' ? {categoryId: tab.id} : null}
                         pinnedFavorites={favoriteTab && favoriteChats ? {categoryId: favoriteTab.id, chats: favoriteChats} : null}
                         emptyTitle={tab?.kind === 'todos' ? 'No open TODOs' : tab?.kind === 'unread' ? 'No unread chats' : 'No chats here yet'}
-                        emptyBody={tab?.kind === 'todos' ? 'Chats with unfinished tasks will appear here.' : tab?.kind === 'unread' ? 'You are all caught up.' : 'Start a conversation to see it listed here.'}
+                        emptyAction={tab?.kind === 'personal' ? (
+                            <button type="button" className="tgw-button tgw-button-secondary"
+                                onClick={() => actions.openModal('folderEditor', {id: tab.id})}>Add chats</button>
+                        ) : undefined}
+                        emptyBody={tab?.kind === 'personal' ? undefined : tab?.kind === 'todos' ? 'Chats with unfinished tasks will appear here.' : tab?.kind === 'unread' ? 'You are all caught up.' : 'Start a conversation to see it listed here.'}
                     />
                 )}
             </div>

@@ -276,6 +276,56 @@ global.fetch = async (url, options = {}) => {
 
     if (p === '/plugins/com.telegramweb.ui/api/v1/ui-config') return json({appleEmoji: globalThis.__appleEmoji === true});
 
+    if (p === '/plugins/com.telegramweb.ui/api/v1/folders') {
+        const config = globalThis.__folderConfig || (globalThis.__folderConfig = {
+            version: 1, revision: 0, order: [], hidden: [], shown: [], legacyOrder: [], icons: {}, personal: [],
+        });
+        if (post) {
+            const folder = config.personal.find((entry) => entry.id === post.id);
+            switch (post.action) {
+            case 'move': {
+                const order = [...new Set([...config.order, ...post.baseline])].filter((id) => id !== post.id);
+                order.splice(order.indexOf(post.anchor) + Number(post.after), 0, post.id);
+                config.order = order;
+                break;
+            }
+            case 'visibility': {
+                const hidden = new Set(config.hidden);
+                const shown = new Set(config.shown);
+                if (post.hidden) {
+                    hidden.add(post.id);
+                    shown.delete(post.id);
+                } else {
+                    hidden.delete(post.id);
+                    shown.add(post.id);
+                }
+                config.hidden = Array.from(hidden);
+                config.shown = Array.from(shown);
+                break;
+            }
+            case 'icon':
+                config.icons[post.id] = post.icon;
+                break;
+            case 'create':
+                config.personal.push({id: post.id, name: post.name, icon: post.icon, channels: post.add || []});
+                break;
+            case 'update':
+                folder.name = post.name ?? folder.name;
+                folder.icon = post.icon ?? folder.icon;
+                folder.channels = [...new Set([...folder.channels.filter((id) => !(post.remove || []).includes(id)), ...(post.add || [])])];
+                break;
+            case 'delete':
+                config.personal = config.personal.filter((entry) => entry.id !== post.id);
+                config.order = config.order.filter((id) => id !== post.id);
+                config.hidden = config.hidden.filter((id) => id !== post.id);
+                config.shown = config.shown.filter((id) => id !== post.id);
+                break;
+            }
+            config.revision++;
+        }
+        return json(config);
+    }
+
     // Deep search tests can exercise the public history fallback when the plugin server is absent.
     if (p === '/plugins/com.telegramweb.ui/api/v1/channel-search') return json({message: 'server component unavailable'}, 404);
 

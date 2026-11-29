@@ -19,10 +19,11 @@ export function customFolderIcon(id?: string) {
 
 const tabIcons = {all: IconChats, unread: IconUnreadChat, todos: IconTodo, drafts: IconDraftPage, contacts: IconAddressBook};
 
-export function folderIcon(tab: ChatTab, customIcon?: string) {
+export function folderIcon(tab: ChatTab) {
+    if (tab.kind === 'personal') return customFolderIcon(tab.icon).Icon;
     if (tab.kind !== 'category') return tabIcons[tab.kind];
     if (tab.type === 'favorites') return IconHeart;
     if (tab.type === 'direct_messages') return IconPaperPlane;
-    if (tab.type === 'custom') return customFolderIcon(customIcon).Icon;
+    if (tab.type === 'custom') return customFolderIcon(tab.icon).Icon;
     return IconUsers;
 }

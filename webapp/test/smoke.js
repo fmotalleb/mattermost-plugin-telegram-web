@@ -136,86 +136,90 @@ root.render(React.createElement(TelegramUI));
     clickFolder('All');
     await waitFor(() => (folderBtn('All')?.className || '').includes('tgw-folder-active'));
 
-    // The category tabs drag to reorder, and the order persists exactly like other settings:
-    // the settings user preference plus a localStorage mirror. All/Unread/TODO stay pinned at the
-    // front, Contacts at the end.
-    console.log('== folder tab reordering ==');
-    const folderLabels = () => Array.from(document.querySelectorAll('.tgw-folder'))
-        .map((btn) => (btn.textContent || '').replace(/\d+\+?$/, '').trim());
-    const defaultTabOrder = folderLabels().join(',');
-    const folderStarting = (label) => Array.from(document.querySelectorAll('.tgw-folder'))
-        .find((btn) => (btn.textContent || '').startsWith(label));
-    const workTabBtn = folderStarting('Work stuff');
-    const groupsTabBtn = folderStarting('Groups');
-    ok(!!workTabBtn && !!groupsTabBtn, 'both category tabs render for the tab reorder check');
-    if (workTabBtn && groupsTabBtn) {
-        workTabBtn.dispatchEvent(new dom.window.Event('dragstart', {bubbles: true, cancelable: true}));
-        await tick(30);
-        ok(workTabBtn.classList.contains('tgw-folder-dragging'), 'the dragged folder shows its dragging state');
-        groupsTabBtn.dispatchEvent(new dom.window.Event('dragover', {bubbles: true, cancelable: true}));
-        await tick(30);
-        ok(groupsTabBtn.classList.contains('tgw-folder-dragover'), 'the drop target folder highlights');
-        groupsTabBtn.dispatchEvent(new dom.window.Event('drop', {bubbles: true, cancelable: true}));
-        const expectedTabOrder = 'All,Unread,TODO,Drafts,Work stuff,Groups,Direct,Contacts';
-        await waitFor(() => folderLabels().join(',') === expectedTabOrder);
-        const reordered = folderLabels().join(',');
-        ok(reordered === expectedTabOrder,
-            `the dropped category lands before its target, with All/Unread/TODO/Contacts pinned (${reordered})`);
+    console.log('== folder management ==');
+    const folderIds = () => Array.from(document.querySelectorAll('.tgw-folders [data-folder-id]')).map((button) => button.dataset.folderId);
+    const todoTab = folderBtn('TODO');
+    const allTab = folderBtn('All');
+    todoTab.dispatchEvent(new dom.window.Event('dragstart', {bubbles: true, cancelable: true}));
+    await waitFor(() => todoTab.classList.contains('tgw-folder-dragging'));
+    allTab.dispatchEvent(new dom.window.Event('dragover', {bubbles: true, cancelable: true}));
+    await waitFor(() => allTab.classList.contains('tgw-folder-dragover'));
+    allTab.dispatchEvent(new dom.window.Event('drop', {bubbles: true, cancelable: true}));
+    ok(await waitFor(() => folderIds()[0] === '__todos'), 'dragging a built-in folder changes its position');
+    ok(payloads.some(({body}) => body?.action === 'move' && body.id === '__todos' && body.anchor === '__all'),
+        'drag saves a relative move to the folder endpoint');
 
-        const persistedTabOrder = () => {
-            const candidates = payloads.filter((entry) => entry.path === '/users/me/preferences'
-                && Array.isArray(entry.body) && entry.body[0] && entry.body[0].name === 'settings');
-            for (let index = candidates.length - 1; index >= 0; index--) {
-                let parsed = null;
-                try {
-                    parsed = JSON.parse(candidates[index].body[0].value);
-                } catch (err) {
-                    parsed = null;
-                }
-                // Skip the startup write, which still carries the default (empty) order.
-                if (parsed && Array.isArray(parsed.tabOrder) && parsed.tabOrder.length > 0) {
-                    return parsed.tabOrder;
-                }
-            }
-            return null;
-        };
-        await waitFor(() => !!persistedTabOrder(), 3000);
-        const savedOrder = persistedTabOrder();
-        ok(Array.isArray(savedOrder) && savedOrder.join(',') === 'cat-work,cat-ch,cat-dm',
-            `the folder order is saved in the settings user preference (${savedOrder ? savedOrder.join(',') : 'none'})`);
-        const localMirror = JSON.parse(dom.window.localStorage.getItem('tgw.settings.com.telegramweb.ui') || '{}');
-        ok(Array.isArray(localMirror.tabOrder) && localMirror.tabOrder.join(',') === 'cat-work,cat-ch,cat-dm',
-            'the folder order is mirrored in localStorage');
+    const namedButton = (name, selector = 'button') => Array.from(document.querySelectorAll(selector))
+        .find((button) => button.getAttribute('aria-label') === name || button.textContent.trim() === name);
+    const dialogButton = (name) => namedButton(name, '.tgw-modal button');
+    const closeDialog = () => document.querySelector('.tgw-modal [title="Close"]').click();
+    const setInput = (input, value) => {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value);
+        input.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
+    };
+    (await waitFor(() => namedButton('Create folder'))).click();
+    const folderName = await waitFor(() => document.querySelector('#tgw-folder-edit input'));
+    setInput(folderName, 'Project triage');
+    const search = document.querySelector('[aria-label="Search chats"]');
+    setInput(search, 'town');
+    await waitFor(() => document.querySelectorAll('.tgw-folder-picker-row').length === 1);
+    document.querySelector('.tgw-folder-picker-row input').click();
+    (await waitFor(() => dialogButton('Create folder'))).click();
+    ok(await waitFor(() => folderBtn('Project triage')?.classList.contains('tgw-folder-active')), 'creating a folder selects it');
+    ok(folderCount('Project triage') === '11', 'a personal folder counts unread messages from its selected chat');
+    const personalChats = () => Array.from(document.querySelectorAll('.tgw-chat-row')).map((row) => row.textContent);
+    ok(personalChats().length === 1 && personalChats()[0].includes('Town Square'), 'the personal folder displays only the selected chat');
+    ok(document.querySelector('.tgw-folders').lastElementChild.getAttribute('aria-label') === 'Create folder', 'the create control stays last');
 
-        // Back to the default order for the rest of the suite.
-        updateSettings({tabOrder: []});
-        await waitFor(() => folderLabels().join(',') === defaultTabOrder);
-        ok(folderLabels().join(',') === defaultTabOrder, 'clearing the saved order restores the default tab order');
-    }
-
-    console.log('== custom folder icons ==');
     const workFolderIcon = () => document.querySelector('[data-folder-id="cat-work"] .tgw-folder-icon path')?.getAttribute('d');
     const defaultFolderIcon = workFolderIcon();
-    const directFolderIcon = document.querySelector('[data-folder-id="cat-dm"] svg path')?.getAttribute('d');
-    ok(!!defaultFolderIcon && !!directFolderIcon && defaultFolderIcon !== directFolderIcon, 'custom and direct folders use distinct icons');
     document.querySelector('.tgw-menu-button').click();
-    (await waitFor(() => Array.from(document.querySelectorAll('.tgw-menu-item')).find((node) => node.textContent === 'Settings'))).click();
-    const iconChooser = await waitFor(() => document.querySelector('select[aria-label="Work stuff folder icon"]'));
+    (await waitFor(() => namedButton('Settings', '.tgw-menu-item'))).click();
+    (await waitFor(() => dialogButton('Manage folders'))).click();
+    const visible = (name) => document.querySelector(`[aria-label="Show ${name}"]`);
+    (await waitFor(() => visible('Project triage'))).click();
+    ok(await waitFor(() => !folderBtn('Project triage') && folderBtn('TODO')?.classList.contains('tgw-folder-active')),
+        'hiding the active folder selects the first visible folder');
+    visible('Project triage').click();
+    ok(await waitFor(() => folderBtn('Project triage')), 'showing a folder restores it');
+    dialogButton('Move All up').click();
+    ok(await waitFor(() => folderIds()[0] === '__all'), 'keyboard-accessible move controls reorder built-ins');
+    const iconChooser = document.querySelector('select[aria-label="Work stuff folder icon"]');
     iconChooser.value = 'heart';
     iconChooser.dispatchEvent(new dom.window.Event('change', {bubbles: true}));
-    await waitFor(() => getSettings().folderIcons['cat-work'] === 'heart');
-    await waitFor(() => payloads.some((entry) => entry.path === '/users/me/preferences' &&
-        Array.isArray(entry.body) && entry.body.some((pref) => pref.name === 'settings' && JSON.parse(pref.value).folderIcons?.['cat-work'] === 'heart')));
+    await waitFor(() => workFolderIcon() !== defaultFolderIcon);
     const chosenIcon = workFolderIcon();
     const previousCategories = state.entities.channelCategories.byId;
     state.entities.channelCategories.byId = {...previousCategories, 'cat-work': {...previousCategories['cat-work'], display_name: 'پروژه‌ها'}};
     notifyStoreChange();
     await waitFor(() => folderBtn('پروژه‌ها'));
-    ok(chosenIcon && chosenIcon !== defaultFolderIcon && workFolderIcon() === chosenIcon, 'a saved folder icon survives renaming the category');
+    ok(chosenIcon && chosenIcon !== defaultFolderIcon && workFolderIcon() === chosenIcon, 'a saved icon survives renaming a Mattermost category');
     state.entities.channelCategories.byId = previousCategories;
     notifyStoreChange();
-    document.querySelector('.tgw-modal [title="Close"]').click();
-    updateSettings({folderIcons: {}});
+    dialogButton('Edit Project triage').click();
+    (await waitFor(() => dialogButton('Delete folder'))).click();
+    (await waitFor(() => document.querySelector('.tgw-modal .tgw-button-danger'))).click();
+    ok(await waitFor(() => !folderBtn('Project triage') && dialogButton('Create folder')), 'deleting a folder returns to the folder manager');
+    visible('Favorites').click();
+    ok(await waitFor(() => folderBtn('Favorites')), 'an empty Mattermost category can be shown explicitly');
+    visible('Favorites').click();
+    await waitFor(() => !folderBtn('Favorites'));
+    const otherVisible = Array.from(document.querySelectorAll('.tgw-folder-visibility input')).filter((input) => input.checked);
+    for (const input of otherVisible) {
+        input.click();
+        await waitFor(() => !input.disabled && !input.checked);
+    }
+    ok(folderIds().length === 0 && !!document.querySelector('.tgw-folder-add') && personalChats().some((row) => row.includes('Town Square')),
+        'hiding every folder keeps the All chat list and creation control available');
+    for (const input of otherVisible) {
+        input.click();
+        await waitFor(() => !input.disabled && input.checked);
+    }
+    closeDialog();
+    await waitFor(() => dialogButton('Manage folders'));
+    closeDialog();
+    clickFolder('All');
+    await waitFor(() => folderBtn('All')?.classList.contains('tgw-folder-active'));
 
     // One status dot per avatar, overlaying the circle; an online peer must not gain a second,
     // row-level dot next to the avatar's own badge.

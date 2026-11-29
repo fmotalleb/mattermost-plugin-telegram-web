@@ -274,6 +274,7 @@ export interface ChatListProps {
     showTeamNames?: boolean;
     emptyTitle?: string;
     emptyBody?: string;
+    emptyAction?: React.ReactNode;
     prefetchLimit?: number;
     /** Use the All tab's section layout and optional pinning. */
     groupAllChats?: boolean;
@@ -286,7 +287,7 @@ export interface ChatListProps {
     pinnedFavorites?: {categoryId: string; chats: ChatSummary[]} | null;
 }
 
-export function ChatList({chats, avatarOnly, selectedChannelId, onSelect, onContextMenu, showTeamNames, emptyTitle, emptyBody, prefetchLimit = Number.POSITIVE_INFINITY, groupAllChats = false, sectionTitle, onMarkSectionRead, sectionActionLabel, onRemoveAllDrafts, reorderable = null, pinnedFavorites = null}: ChatListProps) {
+export function ChatList({chats, avatarOnly, selectedChannelId, onSelect, onContextMenu, showTeamNames, emptyTitle, emptyBody, emptyAction, prefetchLimit = Number.POSITIVE_INFINITY, groupAllChats = false, sectionTitle, onMarkSectionRead, sectionActionLabel, onRemoveAllDrafts, reorderable = null, pinnedFavorites = null}: ChatListProps) {
     const {actions, settings} = useTg();
     const [dragId, setDragId] = useState<string | null>(null);
     const [overId, setOverId] = useState<string | null>(null);
@@ -365,6 +366,7 @@ export function ChatList({chats, avatarOnly, selectedChannelId, onSelect, onCont
             <div className="tgw-empty-list">
                 <div className="tgw-empty-title">{emptyTitle || 'No chats yet'}</div>
                 {emptyBody && <div className="tgw-empty-body">{emptyBody}</div>}
+                {emptyAction}
             </div>
         );
     }

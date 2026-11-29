@@ -1049,9 +1049,53 @@
     pointer-events: none;
 }
 
-.tgw-folder-icon-settings { display: grid; gap: 8px; }
-.tgw-folder-icon-settings .tgw-folder-icon-field { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }
-.tgw-folder-icon-field .tgw-input { min-width: 0; }
+.tgw-folder-add { color: var(--tgw-accent); }
+.tgw-folder-manager { list-style: none; margin: 0; padding: 0; }
+.tgw-folder-manager-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--tgw-border);
+}
+.tgw-folder-manager-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-inline-start: 4px;
+}
+.tgw-folder-visibility { display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+.tgw-folder-manager .tgw-folder-manager-icon { width: min(108px, 24vw); padding-inline: 4px; font-size: 12px; }
+.tgw-folder-manager-row .tgw-icon-button { font-size: 18px; flex: 0 0 30px; padding: 0; }
+.tgw-folder-editor { display: grid; gap: 12px; }
+.tgw-folder-editor .tgw-field { display: grid; gap: 4px; }
+.tgw-folder-picker {
+    max-height: min(36vh, 300px);
+    overflow: auto;
+    border: 1px solid var(--tgw-border);
+    border-radius: 8px;
+}
+.tgw-folder-picker-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 4px 8px;
+    cursor: pointer;
+}
+.tgw-folder-picker-row + .tgw-folder-picker-row { border-top: 1px solid var(--tgw-border); }
+.tgw-folder-picker-row :is(span, small) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: start;
+}
+.tgw-folder-picker-row small { color: var(--tgw-text-secondary); max-width: 28vw; }
+.tgw-folder-picker-row:hover { background: var(--tgw-hover); }
+.tgw-empty-list > .tgw-button { margin-top: 8px; }
 
 /* ------------------------------------------------------------------ chat view */
 

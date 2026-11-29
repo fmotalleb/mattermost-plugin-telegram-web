@@ -1,3 +1,5 @@
+import {EMPTY_FOLDERS} from './folders';
+import type {FolderConfig} from './folders';
 // Derived, memoized views over the Mattermost store: chat list entries, tabs (folders), contacts,
 // unread counters, presence, typing indicators and custom emoji.
 
@@ -175,6 +177,7 @@ const chatListMemo = new Memo<ChatSummary[]>();
 const contactsMemo = new Memo<MMUser[]>();
 const tabsMemo = new Memo<ChatTab[]>();
 const tabChatsMemo = new Memo<ChatSummary[]>();
+const personalChatsMemo = new Memo<ChatSummary[]>();
 const categoryChatsMemo = new Memo<ChatSummary[]>();
 const searchChatsMemo = new Memo<ChatSummary[]>();
 const tabUnreadMemo = new Memo<Record<string, number>>();
@@ -348,9 +351,10 @@ export function getChatsForIds(state: MMState, channelIds: string[]): ChatSummar
 export interface ChatTab {
     id: string;
     label: string;
-    kind: 'all' | 'unread' | 'category' | 'contacts' | 'drafts' | 'todos';
+    kind: 'all' | 'unread' | 'category' | 'personal' | 'contacts' | 'drafts' | 'todos';
     type?: MMChannelCategory['type'];
-    sortOrder: number;
+    icon?: string;
+    available?: boolean;
 }
 
 export function getCategoriesForTeam(state: MMState, teamId: string): MMChannelCategory[] {
@@ -374,55 +378,45 @@ const CATEGORY_LABELS: Record<string, string> = {
     custom: '',
 };
 
-export function getTabs(state: MMState): ChatTab[] {
+export function getTabs(state: MMState, config: FolderConfig = EMPTY_FOLDERS): ChatTab[] {
     const teamId = getCurrentTeamId(state);
     const categories = state.entities?.channelCategories?.byId;
     const order = state.entities?.channelCategories?.orderByTeam;
-    // getSettings() is part of the memo key: saving a tab order changes the settings object, so
-    // the next render recomputes the tabs while plain store notifications keep their old array.
-    return tabsMemo.get([categories, order, teamId, getSettings()], () => {
+    return tabsMemo.get([categories, order, teamId, getChannels(state), config], () => {
+        const categories = getCategoriesForTeam(state, teamId).map((category): ChatTab => ({
+            id: category.id,
+            label: CATEGORY_LABELS[category.type] && category.type !== 'favorites'
+                ? CATEGORY_LABELS[category.type]
+                : category.display_name || CATEGORY_LABELS[category.type] || 'Folder',
+            kind: 'category',
+            type: category.type,
+            icon: config.icons[category.id],
+            available: category.type === 'custom' || config.shown.includes(category.id) ||
+                (category.channel_ids || []).some((id) => !!getChannel(state, id)),
+        }));
+        if (config.legacyOrder.length) {
+            const positions = new Map(config.legacyOrder.map((id, index) => [id, index]));
+            categories.sort((a, b) => (positions.get(a.id) ?? positions.size) - (positions.get(b.id) ?? positions.size));
+        }
         const tabs: ChatTab[] = [
-            {id: '__all', label: 'All', kind: 'all', sortOrder: 0},
-            {id: '__unread', label: 'Unread', kind: 'unread', sortOrder: 1},
-            {id: '__todos', label: 'TODO', kind: 'todos', sortOrder: 2},
+            {id: '__all', label: 'All', kind: 'all'},
+            {id: '__unread', label: 'Unread', kind: 'unread'},
+            {id: '__todos', label: 'TODO', kind: 'todos'},
+            ...categories,
+            {id: '__contacts', label: 'Contacts', kind: 'contacts'},
+            ...config.personal.map((folder): ChatTab => ({id: folder.id, label: folder.name, kind: 'personal', icon: folder.icon})),
         ];
-        getCategoriesForTeam(state, teamId).forEach((category, index) => {
-            const ids = category.channel_ids || [];
-            const hasChannels = ids.some((id) => !!getChannel(state, id));
-            if (!hasChannels && category.type !== 'custom') {
-                return;
-            }
-            // Use compact labels for built-in categories. Custom categories keep their names.
-            const isBuiltInChannels = category.type === 'channels' || category.type === 'managed';
-            tabs.push({
-                id: category.id,
-                label: isBuiltInChannels ? 'Groups' : category.type === 'direct_messages' ? 'Direct' : (category.display_name || CATEGORY_LABELS[category.type] || 'Folder'),
-                kind: 'category',
-                type: category.type,
-                sortOrder: 10 + index,
-            });
-        });
-        tabs.push({id: '__contacts', label: 'Contacts', kind: 'contacts', sortOrder: 10_000});
-
-        // The saved drag order shuffles ONLY the category tabs: All/Unread/TODO stay pinned at the
-        // front, Contacts stays last, ids of deleted categories are ignored and new categories
-        // land after the stored ones.
-        const stored: string[] = Array.isArray(getSettings().tabOrder) ? getSettings().tabOrder : [];
-        if (stored.length) {
-            const categoryTabs = tabs.filter((tab) => tab.kind === 'category');
-            const placed = stored.map((id) => categoryTabs.find((tab) => tab.id === id)).filter(Boolean) as ChatTab[];
-            const storedIds = new Set(stored);
-            const rest = categoryTabs.filter((tab) => !storedIds.has(tab.id));
-            const first = tabs.findIndex((tab) => tab.kind === 'category');
-            if (first >= 0) {
-                let after = first;
-                while (after < tabs.length && tabs[after].kind === 'category') {
-                    after += 1;
-                }
-                tabs.splice(first, after - first, ...placed, ...rest);
+        const favoriteIndex = tabs.findIndex((tab) => tab.type === 'favorites' && tab.available);
+        tabs.splice(favoriteIndex < 0 ? 3 : favoriteIndex + 1, 0, {id: '__drafts', label: 'Drafts', kind: 'drafts'});
+        const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+        const ordered: ChatTab[] = [];
+        for (const id of config.order) {
+            if (byId.has(id)) {
+                ordered.push(byId.get(id));
+                byId.delete(id);
             }
         }
-        return tabs;
+        return [...ordered, ...byId.values()];
     });
 }
 
@@ -446,14 +440,23 @@ export function getChatsForCategory(state: MMState, category: MMChannelCategory)
 }
 
 /** Chats of a folder/tab: All, Unread, a Mattermost channel category, or the contacts tab. */
-export function getTabChats(state: MMState, tabId: string): ChatSummary[] {
+export function getTabChats(state: MMState, tabId: string, config: FolderConfig = EMPTY_FOLDERS): ChatSummary[] {
     // TODO membership is supplied by the live plugin-owned counts in Sidebar.
-    if (tabId === '__todos') return [];
+    if (tabId === '__todos' || tabId === '__drafts') return [];
     if (tabId === '__unread') {
         return getUnreadChats(state);
     }
     if (tabId === '__all' || tabId === '__contacts' || !tabId) {
         return tabId === '__contacts' ? [] : getAllChats(state);
+    }
+    if (tabId.startsWith('personal-')) {
+        const folder = config.personal.find((entry) => entry.id === tabId);
+        if (!folder) return [];
+        const all = getAllChats(state);
+        return personalChatsMemo.get([all, folder], () => {
+            const ids = new Set(folder.channels);
+            return all.filter((chat) => ids.has(chat.id));
+        });
     }
     const category = getCategory(state, tabId);
     if (!category) {
@@ -465,10 +468,11 @@ export function getTabChats(state: MMState, tabId: string): ChatSummary[] {
 // Unread message total of every folder tab, so the whole tab row can be badged at once.
 // Keyed on exactly the entities the chat lists themselves watch: a count must move whenever a
 // row badge moves (opening a chat, mark-as-unread, websocket updates, category changes).
-export function getTabUnreadCounts(state: MMState, tabs: ChatTab[]): Record<string, number> {
+export function getTabUnreadCounts(state: MMState, tabs: ChatTab[], config: FolderConfig = EMPTY_FOLDERS): Record<string, number> {
     return tabUnreadMemo.get(
         [
             tabs,
+            config,
             getSettings().includeMutedInUnread,
             state.entities?.channelCategories?.byId,
             getChannels(state),
@@ -486,7 +490,7 @@ export function getTabUnreadCounts(state: MMState, tabs: ChatTab[]): Record<stri
             tabs.forEach((tab) => {
                 // The Unread tab counts messages in its filtered scope; every other tab
                 // keeps the plain unread-message sum of the chats it lists.
-                counts[tab.id] = getTabChats(state, tab.id).reduce(
+                counts[tab.id] = getTabChats(state, tab.id, config).reduce(
                     (sum, chat) => sum + (tab.kind === 'unread' ? unreadFolderTally(chat) : (chat.unread || 0)),
                     0,
                 );

@@ -88,6 +88,8 @@ func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Req
 			return
 		}
 		p.handleUIConfig(w, r)
+	case strings.HasSuffix(path, foldersPath):
+		p.handleFolders(w, r)
 	case strings.HasSuffix(path, todoPath), strings.Contains(path, todoPath+"/"):
 		p.handleTodos(w, r)
 	case strings.Contains(path, schedulePath+"/"):

@@ -50,7 +50,7 @@ const input=(node,value)=>{Object.getOwnPropertyDescriptor(dom.window[node.tagNa
     const folder = (label) => Array.from(document.querySelectorAll('.tgw-folder')).find((node) => node.firstChild?.textContent === label);
     const folders = Array.from(document.querySelectorAll('.tgw-folder')).map((node) => node.firstChild?.textContent);
     ok(folders[folders.indexOf('Unread') + 1] === 'TODO', 'TODO is pinned immediately after Unread');
-    ok(folder('TODO')?.draggable === false, 'TODO stays fixed when category folders are reordered');
+    ok(folder('TODO')?.draggable === true, 'TODO can be reordered');
     click(folder('TODO'));await tick(60);
     ok(!!row('Alice') && !row('Town Square'), 'TODO lists only chats with unfinished tasks');
     ok(folder('TODO')?.querySelector('.tgw-folder-badge')?.textContent === '1', 'TODO badge counts open tasks');

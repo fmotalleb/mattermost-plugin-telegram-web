@@ -7,6 +7,7 @@
 import './public-path';
 import React from 'react';
 import {PLUGIN_ID, getSettings, initSettings, refreshServerSettings, setEnabled} from './mm/settings';
+import {refreshFolders} from './mm/folders';
 import {api} from './mm/api';
 import {clearTodos, invalidateTodos} from './mm/todos';
 import {clearCache} from './mm/posts';
@@ -36,6 +37,7 @@ const TOGGLE_EVENT = 'tgw:disable';
 
 // Events whose payload the local post cache consumes (see ./mm/socket for the JSON parsing).
 const UI_CONFIG_EVENT = `custom_${PLUGIN_ID}_ui_config_changed`;
+const FOLDERS_EVENT = `custom_${PLUGIN_ID}_folders_changed`;
 const TODO_EVENT = `custom_${PLUGIN_ID}_todos_changed`;
 const CACHE_EVENTS = ['posted', 'post_edited', 'post_deleted', 'reaction_added', 'reaction_removed'];
 
@@ -71,7 +73,8 @@ class TelegramWebPlugin {
             if (typeof channelId === 'string') invalidateTodos(channelId);
         });
         registry.registerWebSocketEventHandler(UI_CONFIG_EVENT, () => { void refreshServerSettings(); });
-        registry.registerWebSocketEventHandler('hello', () => { invalidateTodos(); void refreshServerSettings(); });
+        registry.registerWebSocketEventHandler(FOLDERS_EVENT, () => { void refreshFolders(); });
+        registry.registerWebSocketEventHandler('hello', () => { invalidateTodos(); void refreshServerSettings(); void refreshFolders(); });
         // Keep unread state in sync when the channel is marked unread from another session
         // (or by this one via the set_unread API, which the server echoes back).
         registry.registerWebSocketEventHandler('post_unread', (message: any) => {
@@ -109,6 +112,7 @@ class TelegramWebPlugin {
             CACHE_EVENTS.forEach((event) => this.registry?.unregisterWebSocketEventHandler(event));
             this.registry?.unregisterWebSocketEventHandler('post_unread');
             this.registry?.unregisterWebSocketEventHandler(TODO_EVENT);
+            this.registry?.unregisterWebSocketEventHandler(FOLDERS_EVENT);
             this.registry?.unregisterWebSocketEventHandler(UI_CONFIG_EVENT);
             this.registry?.unregisterWebSocketEventHandler('hello');
         } catch (error) {

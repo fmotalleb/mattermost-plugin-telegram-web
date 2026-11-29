@@ -60,11 +60,6 @@ export interface PluginSettings {
     /** Jalali (Solar Hijri) calendar for every date in the UI (Settings → per user; the
         admin's DefaultJalali provides the server-side default). On by default. */
     jalali: boolean;
-    /** Order of the folder's category tabs after drag-reordering (category ids). Persisted like
-        every other setting: the Mattermost user preference + a localStorage mirror. */
-    tabOrder: string[];
-    /** Icon choices keyed by Mattermost custom category ID. */
-    folderIcons: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -83,8 +78,6 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     folderTabs: true,
     glassyMode: true,
     jalali: true,
-    tabOrder: [],
-    folderIcons: {},
 };
 
 const listeners = new Set<() => void>();

@@ -134,7 +134,7 @@ const registry = {
     ok(registryCalls.rootComponents.length === 1, 'registered one root component');
     ok(registryCalls.headerButtons.length === 1, 'registered a channel header button');
     ok(registryCalls.menuItems.length === 1, 'registered a main menu entry');
-    ok(Object.keys(registryCalls.wsHandlers).sort().join(',') === 'custom_com.telegramweb.ui_todos_changed,custom_com.telegramweb.ui_ui_config_changed,hello,post_deleted,post_edited,post_unread,posted,reaction_added,reaction_removed',
+    ok(Object.keys(registryCalls.wsHandlers).sort().join(',') === 'custom_com.telegramweb.ui_folders_changed,custom_com.telegramweb.ui_todos_changed,custom_com.telegramweb.ui_ui_config_changed,hello,post_deleted,post_edited,post_unread,posted,reaction_added,reaction_removed',
         'registered post, todo, configuration, and reconnect websocket events');
 
     const body = document.body.innerHTML;
