@@ -1294,14 +1294,20 @@
     backdrop-filter: blur(16px) saturate(1.3);
 }
 
-.tgw-inchat-search input {
+.tgw-root .tgw-inchat-search input {
     flex: 1;
     border: none;
+    border-radius: 8px;
     outline: none;
     background: transparent;
     font-size: 14px;
     color: var(--tgw-text);
     font-family: inherit;
+}
+
+.tgw-root .tgw-inchat-search input:focus-visible {
+    outline: 2px solid var(--tgw-focus);
+    outline-offset: 2px;
 }
 
 .tgw-inchat-search-count {
