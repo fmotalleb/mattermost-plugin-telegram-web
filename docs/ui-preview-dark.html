@@ -50,6 +50,7 @@
     --tgw-bg-secondary: #ffffff;
     --tgw-sidebar: #ffffff;
     --tgw-border: #e6e6e6;
+    --tgw-focus: #808080;
     --tgw-border-strong: #dfe1e5;
     --tgw-text: #000000;
     --tgw-text-secondary: #707579;
@@ -125,7 +126,7 @@
 }
 
 .tgw-root :where(button, a[href], input, select, textarea, [role="button"], [tabindex]):focus-visible {
-    outline: 2px solid var(--tgw-accent);
+    outline: 2px solid var(--tgw-focus);
     outline-offset: 3px;
 }
 
@@ -312,10 +313,14 @@
     pointer-events: auto;
 }
 
-.tgw-sidebar-grip:hover,
-.tgw-sidebar-grip:focus-visible {
-    background: linear-gradient(90deg, transparent 40%, var(--tgw-accent) 40% 60%, transparent 60%);
-    outline-offset: -2px;
+.tgw-root .tgw-sidebar-grip:focus-visible {
+    outline: none;
+}
+
+/* Show keyboard focus on the handle at the top of the full-height resize target. */
+.tgw-sidebar-grip:focus-visible + .tgw-sidebar-toggle {
+    border-color: var(--tgw-focus);
+    background: var(--tgw-active);
 }
 
 .tgw-sidebar-toggle {
@@ -1731,7 +1736,7 @@
 }
 
 .tgw-message-text input[type="checkbox"]:focus-visible {
-    outline: 2px solid var(--tgw-accent);
+    outline: 2px solid var(--tgw-focus);
     outline-offset: 2px;
 }
 
@@ -1863,7 +1868,7 @@
 
 .tgw-root [data-mention][role="button"] { cursor: pointer; }
 .tgw-root [data-mention][role="button"]:hover { text-decoration: underline; }
-.tgw-root [data-mention][role="button"]:focus-visible { outline: 2px solid var(--tgw-accent); outline-offset: 2px; }
+.tgw-root [data-mention][role="button"]:focus-visible { outline: 2px solid var(--tgw-focus); outline-offset: 2px; }
 
 /* One complete grapheme per square em, including families, flags and skin tones.
    Scope these rules above host span styles; headings inherit their own font size.
@@ -3411,8 +3416,7 @@
 }
 
 .tgw-input:focus {
-    border-color: var(--tgw-accent);
-    box-shadow: 0 0 0 3px var(--tgw-accent-soft);
+    border-color: var(--tgw-focus);
 }
 
 .tgw-root .tgw-input {
@@ -3915,7 +3919,7 @@
 .tgw-root .tgw-image-viewer .tgw-image-viewer-close { position: static; inset: auto; transform: none; }
 .tgw-root .tgw-image-viewer button:hover, .tgw-root .tgw-image-viewer-header a:hover { background: rgba(255,255,255,.18); }
 .tgw-root .tgw-image-viewer button:disabled { opacity: .4; cursor: default; }
-.tgw-root .tgw-image-viewer button:focus-visible, .tgw-root .tgw-image-viewer a:focus-visible, .tgw-root .tgw-image-viewer-viewport:focus-visible { outline: 2px solid #70b9ff; outline-offset: -2px; }
+.tgw-root .tgw-image-viewer button:focus-visible, .tgw-root .tgw-image-viewer a:focus-visible, .tgw-root .tgw-image-viewer-viewport:focus-visible { outline: 2px solid var(--tgw-focus); outline-offset: -2px; }
 .tgw-root .tgw-image-viewer-body { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; max-height: none; max-width: none; flex: 1; min-width: 0; min-height: 0; width: 100%; overflow: hidden; }
 .tgw-root .tgw-image-viewer-tools { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; flex: none; min-height: 48px; padding: 6px 12px; }
 .tgw-root .tgw-image-viewer-tools output { color: #e0e6ef; min-width: 52px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -3954,7 +3958,7 @@
 .tgw-root .tgw-image-editor input[type="number"] { width: 6em; padding: 4px; border: 1px solid #627086; border-radius: 4px; background: #171f2d; color: #fff; }
 .tgw-root .tgw-image-editor input[type="color"] { width: 36px; height: 30px; padding: 2px; border: 1px solid #627086; border-radius: 4px; background: #171f2d; }
 .tgw-root .tgw-image-editor input[type="range"] { width: 88px; }
-.tgw-root .tgw-image-editor input:focus-visible { outline: 2px solid #70b9ff; }
+.tgw-root .tgw-image-editor input:focus-visible { outline: 2px solid var(--tgw-focus); }
 .tgw-root .tgw-image-viewer .tgw-image-editor button[aria-pressed="true"] { background: #223c57; box-shadow: inset 0 0 0 1px #70b9ff; }
 .tgw-root .tgw-image-viewer .tgw-image-editor-primary { background: #a8d5ff; color: #0c111a; }
 .tgw-root .tgw-image-viewer .tgw-image-editor-primary:hover { background: #d5ebff; }
@@ -4299,7 +4303,7 @@ body.tgw-root-active {
 }
 
 .tgw-msg-viewers-search:focus {
-    border-color: var(--tgw-accent);
+    border-color: var(--tgw-focus);
 }
 
 .tgw-msg-viewers-list {
@@ -4503,7 +4507,7 @@ body.tgw-root-active {
 }
 
 .tgw-search-hit:focus-visible {
-    outline: 2px solid var(--tgw-accent);
+    outline: 2px solid var(--tgw-focus);
     outline-offset: 2px;
 }
 
@@ -4766,7 +4770,7 @@ body.tgw-root-active {
 .tgw-root.tgw-theme-midnight .tgw-msg-priority { color: #ff8a80; }
 
 .tgw-root .tgw-avatar-profile-trigger { cursor: pointer; pointer-events: auto; }
-.tgw-root .tgw-avatar-profile-trigger:focus-visible { outline: 2px solid var(--tgw-accent); outline-offset: -3px; }
+.tgw-root .tgw-avatar-profile-trigger:focus-visible { outline: 2px solid var(--tgw-focus); outline-offset: -3px; }
 
 .tgw-root .tgw-send-options .tgw-send-button { position: relative; }
 .tgw-root .tgw-send-options :is(.tgw-schedule-count, .tgw-send-urgent) { display: inline-flex; position: absolute; min-width: 16px; height: 16px; padding: 0 3px; align-items: center; justify-content: center; border-radius: 9px; color: #fff; font-size: 10px; line-height: 16px; box-shadow: 0 0 0 2px var(--tgw-bg); pointer-events: none; }

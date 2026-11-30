@@ -758,9 +758,16 @@ class CDP {
             await cdp.waitFor(sidebar(140), 20000, 'collapsed layout restored after reload');
             await cdp.clickSelector('[aria-label="Search chats"]');
             await cdp.waitFor(`${sidebar(470)} && document.activeElement.matches('.tgw-search input')`, 3000, 'search expands and restores saved width');
+            const idleHandleBorder = await cdp.eval("getComputedStyle(document.querySelector('.tgw-sidebar-toggle')).borderTopColor");
             await cdp.eval(`document.querySelector('${grip}').focus()`);
             await key('ArrowLeft', 'ArrowLeft');
             await cdp.waitFor(sidebar(454), 3000, 'keyboard arrows resize the list');
+            ok(await cdp.eval(`(() => {
+                const grip = document.activeElement;
+                const style = getComputedStyle(grip);
+                return grip.matches('.tgw-sidebar-grip:focus-visible') && style.outlineStyle === 'none' &&
+                    style.backgroundImage === 'none' && getComputedStyle(grip.nextElementSibling).borderTopColor !== ${JSON.stringify(idleHandleBorder)};
+            })()`), 'keyboard resizing marks the small handle without drawing full-height focus lines');
             await key('Enter', 'Enter');
             await cdp.waitFor(sidebar(140), 3000, 'Enter collapses the list');
             await key('k', 'KeyK', 2);
