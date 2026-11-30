@@ -22,7 +22,7 @@ export type WallpaperName = 'none' | 'doodles' | 'dots' | 'grid' | 'checker' | '
 
 export const THEME_LABELS: Record<ThemeName, string> = {
     light: 'Light',
-    dark: 'Dark',
+    dark: 'Telegram Dark',
     tinted: 'Tinted',
     ice: 'Ice',
     midnight: 'Midnight',
@@ -68,9 +68,9 @@ export interface PluginSettings {
 
 export const DEFAULT_SETTINGS: PluginSettings = {
     mode: 'off',
-    theme: 'light',
+    theme: 'dark',
     accent: 'blue',
-    wallpaper: 'doodles',
+    wallpaper: 'none',
     showPreviews: true,
     quietUnreadCounts: false,
     includeMutedInUnread: false,

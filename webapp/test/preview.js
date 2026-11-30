@@ -43,7 +43,7 @@ const styles = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 
 
 setStore(store);
 initSettings();
-updateSettings({mode: 'on', theme: 'light'});
+updateSettings({mode: 'on', theme: 'light', wallpaper: 'doodles'});
 
 const root = ReactDOMClient.createRoot(container);
 
@@ -92,7 +92,7 @@ async function waitForPreview(theme) {
     const light = document.body.innerHTML;
     fs.writeFileSync(path.join(docs, 'ui-preview.html'), page(light));
 
-    updateSettings({theme: 'dark', accent: 'violet'});
+    updateSettings({theme: 'dark', wallpaper: 'none'});
     await waitForPreview('dark');
     fs.writeFileSync(path.join(docs, 'ui-preview-dark.html'), page(document.body.innerHTML));
 

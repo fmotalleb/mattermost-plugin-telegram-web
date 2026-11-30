@@ -44,14 +44,14 @@
                 "display_name": "Default theme",
                 "type": "dropdown",
                 "help_text": "Default theme for users that did not pick one yet.",
-                "default": "light",
+                "default": "dark",
                 "options": [
                     {
                         "display_name": "Light",
                         "value": "light"
                     },
                     {
-                        "display_name": "Dark",
+                        "display_name": "Telegram Dark",
                         "value": "dark"
                     },
                     {
@@ -102,7 +102,7 @@
                 "display_name": "Default chat background",
                 "type": "dropdown",
                 "help_text": "Default chat wallpaper pattern for users that did not pick one yet.",
-                "default": "doodles",
+                "default": "none",
                 "options": [
                     {
                         "display_name": "Doodles",

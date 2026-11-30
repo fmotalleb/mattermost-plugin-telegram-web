@@ -1638,6 +1638,7 @@ root.render(React.createElement(TelegramUI));
     dom.window.localStorage.removeItem(settingsLocalKey);
     state.entities.general.config.PluginSettings.Plugins[pluginConfigKey] = {
         ...originalPluginConfig,
+        DefaultTheme: undefined,
         DefaultWallpaper: 'dots',
         DefaultCompactMode: true,
         DefaultGlassyMode: false,
@@ -1645,6 +1646,7 @@ root.render(React.createElement(TelegramUI));
     };
     initSettings();
     await tick(60);
+    ok(getSettings().theme === 'dark', 'Telegram Dark is the theme for a fresh user without an admin override');
     ok(getSettings().wallpaper === 'dots', `the admin default background from the plugin config wins for fresh users (${getSettings().wallpaper})`);
     ok(getSettings().compactMode === true && getSettings().glassyMode === false, 'the admin default style flags are applied');
     ok(getSettings().jalali === false, 'the admin DefaultJalali=false switches the calendar off for fresh users');
@@ -1654,7 +1656,8 @@ root.render(React.createElement(TelegramUI));
     }
     initSettings();
     await tick(60);
-    ok(getSettings().wallpaper === 'doodles' && getSettings().compactMode === false && getSettings().glassyMode === true,
+    ok(getSettings().theme === 'light', 'the saved Light theme takes precedence over the default');
+    ok(getSettings().wallpaper === 'none' && getSettings().compactMode === false && getSettings().glassyMode === true,
         `the user's own settings win again after the server-defaults check (${getSettings().wallpaper}, compact=${getSettings().compactMode}, glassy=${getSettings().glassyMode})`);
     ok(getSettings().jalali === true, `the user's own Jalali choice wins over the admin default again (${getSettings().jalali})`);
 
@@ -1669,11 +1672,11 @@ root.render(React.createElement(TelegramUI));
     updateSettings({glassyMode: false});
     await tick(60);
     ok(!!rootEl && !rootEl.classList.contains('tgw-glassy'), 'glassy mode can be switched off');
-    ok(getSettings().wallpaper === 'doodles', 'the doodle chat wallpaper is on by default');
+    ok(getSettings().wallpaper === 'none', 'the plain chat wallpaper is on by default');
     updateSettings({wallpaper: 'checker'});
     await tick(60);
     ok(!!rootEl && rootEl.classList.contains('tgw-wallpaper-checker'), 'the wallpaper setting is applied to the root element');
-    updateSettings({wallpaper: 'doodles'});
+    updateSettings({wallpaper: 'none'});
     await tick(60);
     updateSettings({glassyMode: true, theme: 'midnight'});
     await tick(60);

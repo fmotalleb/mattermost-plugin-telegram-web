@@ -138,11 +138,16 @@
     color-scheme: dark;
 }
 
-/* Telegram's blue night palette: slate panels, an ink chat canvas and blue own messages. */
+/* Dark blue palette sampled from the Telegram Desktop reference. */
 .tgw-root.tgw-theme-dark {
     --tgw-bg: #17212b;
     --tgw-bg-secondary: #17212b;
     --tgw-sidebar: #17212b;
+    --tgw-folder-rail-bg: #0e1621;
+    --tgw-folder-active-bg: #25303e;
+    --tgw-folder-active-text: #5eb5f7;
+    --tgw-search-bg: #242f3d;
+    --tgw-selected-chat-bg: #2b5278;
     --tgw-border: #253442;
     --tgw-border-strong: #344657;
     --tgw-text: #f5f5f5;
@@ -155,12 +160,14 @@
     --tgw-header-bg: rgba(23, 33, 43, 0.96);
     --tgw-in-bubble: #182533;
     --tgw-out-bubble: #2b5278;
+    --tgw-date-bg: #1e2c3a;
+    --tgw-message-card-bg: #21374a;
     --tgw-reaction: #243648;
     --tgw-accent-soft: rgba(106, 179, 243, 0.18);
     --tgw-voice-bar: rgba(255, 255, 255, 0.35);
-    --tgw-link: #75bfff;
+    --tgw-link: #6ab3f3;
     --tgw-link-hover: #a3d5ff;
-    --tgw-out-link: #d5ecff;
+    --tgw-out-link: #83caff;
     --tgw-out-link-hover: #ffffff;
     --tgw-composer-bar: #17212b;
     --tgw-composer-input-bg: #17212b;
@@ -352,7 +359,7 @@
     display: flex;
     align-items: center;
     flex: 1;
-    background: var(--tgw-hover);
+    background: var(--tgw-search-bg, var(--tgw-hover));
     border-radius: 22px;
     height: 34px;
     padding: 0 12px;
@@ -439,7 +446,7 @@
 
 .tgw-shell:not(.tgw-shell-mobile) .tgw-sidebar-with-folders > :is(.tgw-sidebar-menu, .tgw-folders, .tgw-user-panel) {
     border-inline-end: 1px solid var(--tgw-border);
-    background: var(--tgw-bg-secondary);
+    background: var(--tgw-folder-rail-bg, var(--tgw-bg-secondary));
 }
 
 .tgw-shell:not(.tgw-shell-mobile) .tgw-folders {
@@ -491,8 +498,8 @@
 
 .tgw-folder-active,
 .tgw-folder-active:hover {
-    color: var(--tgw-link);
-    background: var(--tgw-accent-soft);
+    color: var(--tgw-folder-active-text, var(--tgw-link));
+    background: var(--tgw-folder-active-bg, var(--tgw-accent-soft));
 }
 
 /* Drag-to-reorder a category tab (see Sidebar.tsx). */
@@ -701,7 +708,7 @@
 }
 
 .tgw-chat-row-active {
-    background: var(--tgw-accent) !important;
+    background: var(--tgw-selected-chat-bg, var(--tgw-accent)) !important;
     color: #ffffff;
 }
 
@@ -1488,7 +1495,7 @@
 
 .tgw-date-separator span,
 .tgw-unread-divider span {
-    background: rgba(0, 0, 0, 0.22);
+    background: var(--tgw-date-bg, rgba(0, 0, 0, 0.22));
     color: #ffffff;
     font-size: 12.5px;
     font-weight: 500;
@@ -1839,6 +1846,11 @@
     border-left: 3px solid var(--tgw-accent);
     padding-left: 8px;
     color: var(--tgw-text-secondary);
+}
+
+.tgw-theme-dark :is(.tgw-message-text blockquote, .tgw-quote) {
+    background: var(--tgw-message-card-bg);
+    border-radius: 6px;
 }
 
 .tgw-mention {
@@ -2193,7 +2205,7 @@
 }
 
 .tgw-theme-dark .tgw-attachment-file {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--tgw-message-card-bg);
 }
 
 .tgw-file-icon {
@@ -4705,7 +4717,7 @@ body.tgw-root-active {
 
 .tgw-root.tgw-glassy.tgw-theme-dark .tgw-search,
 .tgw-root.tgw-glassy.tgw-theme-midnight .tgw-search {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--tgw-search-bg, rgba(255, 255, 255, 0.08));
 }
 
 /* ------------------------------------------------------------------ drag-to-reorder

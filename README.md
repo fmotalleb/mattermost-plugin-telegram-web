@@ -212,6 +212,9 @@ Hijri) calendar. Per-user choices (theme, accent color, compact message list, an
 previews, folder tabs, Jalali dates, URL sync) are stored as a Mattermost user preference under
 `com.telegramweb.ui--settings`, so they follow the user across browsers.
 
+Telegram Dark and Plain wallpaper are the defaults. You can change both under
+**Settings → Appearance**.
+
 ## Development
 
 ```bash
