@@ -16,6 +16,7 @@ import type {MMChannelNotificationOverrides, MMFileInfo, MMPost, MMScheduledPost
 import {displayName} from '../mm/utils';
 import {useTg} from './context';
 import {PDFPreview} from './PDFPreview';
+import {PreviewCopyButton} from './PreviewCopyButton';
 import {overlayRoot} from './portal';
 import {Avatar, IconClose, IconDownload} from './primitives';
 import {customFolderIcon, folderIcon, folderIconChoices} from './FolderIcons';
@@ -764,6 +765,7 @@ export function UserProfileModal({payload}: {payload: {userId?: string; username
         ? state.entities?.users?.profiles?.[payload.userId]
         : Object.values(state.entities?.users?.profiles || {}).find((user) => user.username === payload.username));
     const [loaded, setLoaded] = useState<MMUser | null>(null);
+    const [picture, setPicture] = useState<HTMLImageElement | null>(null);
     const [error, setError] = useState(false);
     const [attempt, setAttempt] = useState(0);
     useEffect(() => {
@@ -777,12 +779,13 @@ export function UserProfileModal({payload}: {payload: {userId?: string; username
         return () => { cancelled = true; };
     }, [payload.userId, payload.username, cached, attempt]);
     const user = cached || loaded;
-    return <ModalShell title="User profile" manageFocus onClose={actions.closeModal} footer={user && (
+    return <ModalShell title="User profile" manageFocus onClose={actions.closeModal} footer={user && <>
+        {picture?.isConnected && <PreviewCopyButton label="Copy photo" image={() => picture}/>}
         <button type="button" className="tgw-button" disabled={!!user.delete_at} title={user.delete_at ? 'This account is deactivated' : undefined}
             onClick={() => { actions.closeModal(); if (ui.quickChatId) actions.setUI({quickChatId: undefined}); actions.openUserChat(user.id); }}>Open direct chat</button>
-    )}>
+    </>}>
         {user ? <div className="tgw-info-profile">
-            <Avatar userId={user.id} profile={user} name={displayName(user)} size={128} previewProfile={false}/>
+            <Avatar userId={user.id} profile={user} name={displayName(user)} size={128} previewProfile={false} onPictureChange={setPicture}/>
             <div className="tgw-info-name">{displayName(user)}</div>
             <div className="tgw-info-sub">@{user.username}{user.is_bot || user.bot ? ' · bot' : ''}</div>
             {user.nickname && <div className="tgw-info-text">{user.nickname}</div>}
@@ -939,6 +942,7 @@ export function FilePreviewModal({file}: {file: MMFileInfo}) {
         return () => controller.abort();
     }, [file.id, file.size, kind, attempt]);
     return <ModalShell title={file.name} width={1000} manageFocus onClose={actions.closeModal} footer={<>
+        {kind === 'text' && <PreviewCopyButton label="Copy text" text={text}/>}
         {canSaveFileAs() && <button type="button" className="tgw-button" onClick={() => saveFileAs(file, actions.toast)}>Save as…</button>}
         <a className="tgw-button" href={api.fileDownloadURL(file.id)} download={file.name}><IconDownload size={18}/>Download</a>
     </>}>

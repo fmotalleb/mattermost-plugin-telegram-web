@@ -5,6 +5,11 @@ const {initSettings, updateSettings} = require('../src/mm/settings');
 const {clearComposerDraft, saveComposerDraft, getComposerDraft} = require('../src/mm/drafts');
 const {receivePost} = require('../src/mm/posts');
 const {TelegramUI} = require('../src/ui/TelegramUI');
+const mermaidModule = require.resolve('mermaid');
+require.cache[mermaidModule] = {id: mermaidModule, filename: mermaidModule, loaded: true, exports: {
+    __esModule: true,
+    default: {initialize() {}, render: async () => ({svg: '<svg viewBox="0 0 100 100"></svg>'})},
+}};
 setStore(store);
 initSettings();
 updateSettings({mode: 'on'});
@@ -75,9 +80,22 @@ const type = async (node, value) => {
     ok(refreshedBeforeDelete && deleted, 'clearing the input deletes the synced draft even if the sidebar refreshes before deletion finishes');
     api.deleteDraft = originalDelete;
 
-    receivePost({id: 'quick-incoming', channel_id: 'channel-dm', user_id: 'user-alice', message: 'live quick message', create_at: Date.now(), update_at: Date.now(), props: {}});
+    const diagramSource = 'flowchart LR\nA-->B';
+    receivePost({id: 'quick-incoming', channel_id: 'channel-dm', user_id: 'user-alice', message: 'live quick message\n\n```mermaid\n' + diagramSource + '\n```', create_at: Date.now(), update_at: Date.now(), props: {}});
     await wait(() => modal.textContent.includes('live quick message'));
     ok(modal.textContent.includes('live quick message'), 'live incoming messages reach quick chat');
+    let copiedDiagram;
+    Object.defineProperty(dom.window.navigator, 'clipboard', {value: {writeText: async (text) => { copiedDiagram = text; }}});
+    const openDiagram = await wait(() => modal.querySelector('.tgw-mermaid-open:enabled'));
+    openDiagram?.focus();
+    fire(openDiagram, 'click');
+    const copyDiagram = await wait(() => document.querySelector('.tgw-mermaid-modal [aria-label="Copy Mermaid source"]'));
+    copyDiagram?.focus();
+    fire(copyDiagram, 'click');
+    ok(document.activeElement === copyDiagram && copiedDiagram === diagramSource, 'the diagram above quick chat can take focus and copy its source');
+    copyDiagram?.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    await wait(() => !document.querySelector('.tgw-mermaid-modal'));
+    ok(modal.isConnected && document.activeElement === openDiagram, 'closing the diagram restores focus inside quick chat');
     const release = holdPosts();
     await type(area, 'quick outgoing');
     fire(modal.querySelector('.tgw-send-button'), 'click');

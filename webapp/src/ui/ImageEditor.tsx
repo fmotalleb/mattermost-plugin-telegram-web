@@ -1,4 +1,6 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {canvasToPNG} from '../mm/image-clipboard';
+import {PreviewCopyButton} from './PreviewCopyButton';
 
 type Point = {x: number; y: number};
 type Rect = Point & {width: number; height: number};
@@ -156,7 +158,14 @@ export function ImageEditor({source, name, onApply, onSend}: ImageEditorProps) {
         }
         commit({...edit, width, height});
     };
-    const exportImage = (useFile?: (file: File) => void) => {
+    const renderOutput = () => {
+        const output = document.createElement('canvas');
+        output.width = edit.width;
+        output.height = edit.height;
+        paint(output, source, edit);
+        return output;
+    };
+    const exportImage = async (useFile?: (file: File) => void) => {
         if (!validSize(edit.width, edit.height)) {
             setTool('Resize');
             setError('Resize to 8,192 px per side and 32 megapixels total or smaller.');
@@ -164,35 +173,27 @@ export function ImageEditor({source, name, onApply, onSend}: ImageEditorProps) {
         }
         setSaving(true);
         setError('');
-        const failed = () => {
+        try {
+            const blob = await canvasToPNG(renderOutput());
+            if (!mounted.current) return;
+            const filename = `${name.replace(/\.[^.]+$/, '') || 'image'}-edited.png`;
+            setSaving(false);
+            if (useFile) {
+                useFile(new File([blob], filename, {type: blob.type}));
+                return;
+            }
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        } catch {
+            if (!mounted.current) return;
             setSaving(false);
             setError('Could not export the edited image. The original is available in the preview.');
-        };
-        try {
-            const output = document.createElement('canvas');
-            output.width = edit.width;
-            output.height = edit.height;
-            paint(output, source, edit);
-            output.toBlob((blob) => {
-                if (!mounted.current) return;
-                if (!blob) { failed(); return; }
-                const filename = `${name.replace(/\.[^.]+$/, '') || 'image'}-edited.png`;
-                setSaving(false);
-                if (useFile) {
-                    useFile(new File([blob], filename, {type: blob.type}));
-                    return;
-                }
-                const url = URL.createObjectURL(blob);
-                const link = document.createElement('a');
-                link.href = url;
-                link.download = filename;
-                document.body.appendChild(link);
-                link.click();
-                link.remove();
-                window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-            }, 'image/png');
-        } catch {
-            failed();
         }
     };
 
@@ -279,6 +280,7 @@ export function ImageEditor({source, name, onApply, onSend}: ImageEditorProps) {
         {error && <div className="tgw-image-editor-error" role="alert">{error}</div>}
         <div className="tgw-image-viewer-tools">
             <output aria-label="Image dimensions">{edit.width} × {edit.height} px</output>
+            <PreviewCopyButton label="Copy edited image" image={validSize(edit.width, edit.height) ? renderOutput : undefined}/>
             {onApply ? <>
                 <button type="button" className="tgw-image-editor-primary" disabled={saving || !past.length} onClick={() => exportImage(onApply)}>Apply edits</button>
                 <button type="button" disabled={saving || !past.length || !onSend} onClick={() => exportImage(onSend)}>Send edited</button>

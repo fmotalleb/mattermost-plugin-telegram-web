@@ -69,6 +69,10 @@ const chooseSendOption = async (label) => {
     click(await wait(() => menuItem('Preview message')));
     const link = await wait(() => document.querySelector('.tgw-composer-preview a'));
     ok(link?.textContent === '[selected]' && link?.getAttribute('href') === pastedURL, 'preview renders the original label and pasted URL');
+    let copiedDraft;
+    Object.defineProperty(dom.window.navigator, 'clipboard', {value: {writeText: async (text) => { copiedDraft = text; }}});
+    click(document.querySelector('.tgw-composer-preview [aria-label="Copy message"]'));
+    ok(copiedDraft === area.value, 'copying a draft preview preserves its Markdown and link destination');
     click(document.querySelector('[aria-label="Close message preview"]'));
     await wait(() => !document.querySelector('.tgw-composer-preview'));
     await type(area, 'urgent now');

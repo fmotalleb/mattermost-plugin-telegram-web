@@ -67,6 +67,7 @@ export const IconStarOutline = make('M12 4.5 13.6 9h4.7l-3.8 3.4 1.2 5-3.7-2.6-3
 // A simple bell-off outline remains readable beside chat names at 16px.
 export const IconMute = make('M9.5 4.6A6 6 0 0 1 18 10v3.5M6.3 6.3A6 6 0 0 0 6 10v4l-2 3h13M10 20a2 2 0 0 0 4 0M3 3l18 18');
 export const IconBell = make('M12 22a2.2 2.2 0 0 0 2.2-2.2h-4.4A2.2 2.2 0 0 0 12 22Zm7-5.5V11a7 7 0 0 0-5-6.7V3.5a2 2 0 1 0-4 0v.8A7 7 0 0 0 5 11v5.5L3 18.5v1h18v-1l-2-2Z', {filled: true});
+export const IconCopy = make('M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2 M10 8h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z');
 export const IconCheck = make('M9.6 17.2 4.4 12l-1.4 1.4 6.6 6.6L21 8.6 19.6 7.2 9.6 17.2Z', {filled: true});
 // The second tick has a shorter arm so the two strokes stay distinct.
 export const IconCheckDouble = ({size = 24, className}: IconProps) => (
@@ -150,6 +151,7 @@ export interface AvatarProps {
     savedMessages?: boolean;
     imageUrl?: string;
     previewProfile?: boolean;
+    onPictureChange?: (picture: HTMLImageElement | null) => void;
 }
 
 function allowedToLoadAvatar(user?: MMUser): boolean {
@@ -159,7 +161,7 @@ function allowedToLoadAvatar(user?: MMUser): boolean {
     return user.delete_at === 0 || user.delete_at === undefined;
 }
 
-export function Avatar({userId, profile, name, colorKey, size = 54, status, showStatus, className, savedMessages, imageUrl, previewProfile = true}: AvatarProps) {
+export function Avatar({userId, profile, name, colorKey, size = 54, status, showStatus, className, savedMessages, imageUrl, previewProfile = true, onPictureChange}: AvatarProps) {
     const cachedUser = useSelector((state) => (userId ? getUser(state, userId) : undefined));
     const user = profile || cachedUser;
     const siteURL = useSelector(getSiteURL);
@@ -196,7 +198,8 @@ export function Avatar({userId, profile, name, colorKey, size = 54, status, show
                     decoding="async"
                     alt=""
                     draggable={false}
-                    onError={() => setFailedSource(url)}
+                    onLoad={onPictureChange ? (event) => onPictureChange(event.currentTarget) : undefined}
+                    onError={() => { setFailedSource(url); onPictureChange?.(null); }}
                     className={canPreview ? 'tgw-avatar-profile-trigger' : undefined}
                     role={canPreview ? 'button' : undefined}
                     tabIndex={canPreview ? 0 : undefined}

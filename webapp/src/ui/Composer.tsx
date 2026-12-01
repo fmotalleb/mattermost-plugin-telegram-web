@@ -15,6 +15,7 @@ import {useMentionAutocomplete} from './MentionAutocomplete';
 import {IconAttach, IconBold, IconClose, IconCode, IconEdit, IconEmoji, IconEye, IconItalic, IconLink, IconMic, IconPause, IconPlay, IconQuote, IconStop, IconStrike, IconTrash} from './primitives';
 import {isContextMenuKey, Menu, menuPositionFromElement, menuPositionFromEvent} from './menu';
 import {MessageBody} from './render';
+import {PreviewCopyButton} from './PreviewCopyButton';
 import {useSelector} from '../mm/store';
 import {clearComposerDraft, clearComposerDraftText, getComposerDraft, saveComposerDraft, selectComposerDraft} from '../mm/drafts';
 import {useVoiceRecorder} from './voice';
@@ -563,6 +564,7 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
             {showPreview && !recording && <div className="tgw-composer-preview" role="region" aria-label="Message preview">
                 <div className="tgw-composer-preview-heading">
                     <span>Message preview</span>
+                    <PreviewCopyButton label="Copy message" text={message.trim() ? message : undefined} className="tgw-composer-icon" iconOnly/>
                     <button type="button" className="tgw-composer-icon" aria-label="Close message preview" onClick={() => {
                         setShowPreview(false);
                         textareaRef.current?.focus({preventScroll: true});

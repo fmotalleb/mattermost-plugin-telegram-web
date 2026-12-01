@@ -20,10 +20,23 @@ const files = [
 const originalFetch = global.fetch;
 let requests = [], failNext = false, engineLoads = 0, destroyed = 0, cancelled = 0, parsed = [], rendered = [], badPDF = false;
 let finishPending;
+let finishPage;
 let passwordMode = false;
 const passwords = [];
+const copied = [];
+const toasts = [];
+let rejectCopy = false;
+const clipboard = {
+    writeText: async (text) => { if (rejectCopy) throw new Error('Permission denied'); copied.push(text); },
+    write: async ([item]) => { copied.push(await item.data['image/png']); },
+};
+Object.defineProperty(dom.window.navigator, 'clipboard', {configurable: true, value: clipboard});
+dom.window.ClipboardItem = class { constructor(data) { this.data = data; } };
 const originalLoader = pdfModule.loadPDFJS;
 dom.window.HTMLCanvasElement.prototype.getContext = () => ({});
+dom.window.HTMLCanvasElement.prototype.toBlob = function (callback, type) {
+    callback(new NativeBlob([this.dataset.page], {type}));
+};
 Object.defineProperty(dom.window.HTMLElement.prototype, 'clientWidth', {configurable: true, get() {return this.classList.contains('tgw-pdf-viewport') ? 640 : 0;}});
 pdfModule.loadPDFJS = async () => {
     engineLoads++;
@@ -33,9 +46,11 @@ pdfModule.loadPDFJS = async () => {
             parsed.push(options);
             const document = {numPages: 3, getPage: async (page) => ({
                 getViewport: ({scale}) => ({width: 600 * scale, height: 800 * scale}),
-                render: ({viewport}) => {
+                render: ({canvas, viewport}) => {
+                    canvas.dataset.page = String(page);
                     rendered.push({page, width: viewport.width});
-                    return {promise: Promise.resolve(), cancel() {cancelled++;}};
+                    const promise = finishPage === true ? new Promise((resolve) => { finishPage = resolve; }) : Promise.resolve();
+                    return {promise, cancel() {cancelled++;}};
                 },
             })};
             const task = {destroy: async () => {destroyed++;}};
@@ -63,6 +78,7 @@ function Fixture() {
     const actions = {
         openModal: (modal, modalPayload) => setUI({modal, modalPayload}),
         closeModal: () => setUI({modal: null}),
+        toast: (message, kind) => toasts.push({message, kind}),
     };
     return React.createElement(TgContext.Provider, {value: {ui, actions}},
         files.map((file) => React.createElement(Attachment, {key: file.id, file, post: {id: 'preview-post'}, onOpenImage() {}})),
@@ -88,6 +104,27 @@ const close = async () => {
     ok(document.querySelector('pre')?.textContent.includes('<script>') && !dialog()?.querySelector('script') && !window.executed,
         'text is readable and markup is never executed');
     ok(document.querySelector('pre')?.textContent.includes('فارسی'), 'UTF-8 text is preserved');
+    const copyText = dialog()?.querySelector('[aria-label="Copy text"]');
+    click(copyText);
+    await wait(() => toasts.length === 1);
+    ok(copied[0] === document.querySelector('pre')?.textContent && toasts.at(-1)?.kind === 'success', 'copy writes the complete literal UTF-8 text');
+    rejectCopy = true;
+    click(copyText);
+    await wait(() => toasts.length === 2);
+    ok(copied.length === 1 && toasts.at(-1)?.kind === 'error', 'clipboard rejection reports an error');
+    rejectCopy = false;
+    delete dom.window.navigator.clipboard;
+    document.execCommand = (command) => {
+        const selection = document.activeElement;
+        if (command !== 'copy' || selection?.tagName !== 'TEXTAREA' || !dialog().contains(selection)) return false;
+        copied.push(selection.value.slice(selection.selectionStart, selection.selectionEnd));
+        return true;
+    };
+    copyText.focus();
+    click(copyText);
+    await wait(() => toasts.length === 3);
+    ok(copied[1] === copied[0] && document.activeElement === copyText && !dialog().querySelector('textarea'), 'the legacy copy path keeps selection in the modal and restores focus');
+    Object.defineProperty(dom.window.navigator, 'clipboard', {configurable: true, value: clipboard});
     const downloadLink = dialog()?.querySelector('a');
     const archiveLink = document.querySelector('.tgw-attachment-file[href*="preview-zip"]');
     ok(downloadLink?.href.endsWith('/files/preview-text?download=1') && downloadLink.download === 'notes.txt' && !downloadLink.target,
@@ -124,9 +161,17 @@ const close = async () => {
         parsed[0].standardFontDataUrl.endsWith('/standard_fonts/') && parsed[0].wasmUrl.endsWith('/wasm/'), 'PDF data and all auxiliary assets use the local viewer');
     ok(document.querySelector('[aria-label="Previous PDF page"]')?.disabled && !document.querySelector('[aria-label="Next PDF page"]')?.disabled,
         'page controls reflect document boundaries');
+    finishPage = true;
     click(document.querySelector('[aria-label="Next PDF page"]'));
     await wait(() => rendered.some((entry) => entry.page === 2));
     ok(document.querySelector('.tgw-pdf-page-count')?.textContent === 'Page 2 of 3', 'Next renders the selected page');
+    const copyPage = dialog()?.querySelector('[aria-label="Copy page as image"]');
+    ok(copyPage?.disabled, 'copy is disabled while the selected PDF page renders');
+    finishPage();
+    await wait(() => !copyPage.disabled);
+    click(copyPage);
+    await wait(() => copied.length === 3);
+    ok(copied[2]?.type === 'image/png' && await copied[2].text() === '2', 'PDF copy encodes the displayed page as PNG');
     const fitWidth = rendered.at(-1).width;
     click(document.querySelector('[aria-label="Zoom PDF in"]'));
     await wait(() => rendered.at(-1).width > fitWidth);

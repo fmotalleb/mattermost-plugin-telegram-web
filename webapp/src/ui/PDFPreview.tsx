@@ -1,9 +1,10 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask} from 'pdfjs-dist';
 import {api} from '../mm/api';
 import {loadPDFJS, pdfAssetURL} from '../mm/pdf';
 import type {MMFileInfo} from '../mm/types';
 import {IconBack, IconForward} from './primitives';
+import {PreviewCopyButton} from './PreviewCopyButton';
 
 export function PDFPreview({file}: {file: MMFileInfo}) {
     const [pdf, setPDF] = useState<PDFDocumentProxy | null>(null);
@@ -12,7 +13,9 @@ export function PDFPreview({file}: {file: MMFileInfo}) {
     const [pageNumber, setPageNumber] = useState(1);
     const [zoom, setZoom] = useState(1);
     const [width, setWidth] = useState(0);
-    const [rendering, setRendering] = useState(false);
+    const requestedPage = useMemo(() => ({pdf, pageNumber, zoom, width}), [pdf, pageNumber, zoom, width]);
+    const [renderedPage, setRenderedPage] = useState<typeof requestedPage>();
+    const rendering = renderedPage !== requestedPage;
     const [password, setPassword] = useState('');
     const [passwordRequest, setPasswordRequest] = useState<{verify: (value: string) => void; incorrect: boolean} | null>(null);
     const viewport = useRef<HTMLDivElement>(null);
@@ -22,7 +25,7 @@ export function PDFPreview({file}: {file: MMFileInfo}) {
     useEffect(() => {
         const controller = new AbortController();
         let task: PDFDocumentLoadingTask | undefined;
-        setPDF(null); setError(''); setPageNumber(1); setZoom(1); setPassword(''); setPasswordRequest(null);
+        setPDF(null); setRenderedPage(undefined); setError(''); setPageNumber(1); setZoom(1); setPassword(''); setPasswordRequest(null);
         const load = async () => {
             if (file.size > 25 * 1024 * 1024) throw new Error('This file is too large to preview. Please download it instead.');
             const [pdfjs, blob] = await Promise.all([
@@ -69,10 +72,10 @@ export function PDFPreview({file}: {file: MMFileInfo}) {
     }, [pdf]);
 
     useEffect(() => {
+        const {pdf, pageNumber, zoom, width} = requestedPage;
         if (!pdf || !width) return;
         let active = true;
         let task: RenderTask | undefined;
-        setRendering(true);
         const render = async () => {
             const previous = renderTask.current;
             if (previous) { previous.cancel(); await previous.promise.catch(() => {}); }
@@ -92,18 +95,17 @@ export function PDFPreview({file}: {file: MMFileInfo}) {
                 transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]});
             renderTask.current = task;
             await task.promise;
-            if (active) setRendering(false);
+            if (active) setRenderedPage(requestedPage);
         };
         render().catch((err) => {
-            if (active && err.name !== 'RenderingCancelledException') { setError('Could not render this PDF page. Please retry.'); setRendering(false); }
+            if (active && err.name !== 'RenderingCancelledException') setError('Could not render this PDF page. Please retry.');
         });
         return () => { active = false; task?.cancel(); };
-    }, [pdf, width, pageNumber, zoom]);
+    }, [requestedPage]);
 
     const move = (step: number) => {
         const next = Math.max(1, Math.min(pdf?.numPages || 1, pageNumber + step));
         if (next === pageNumber) return;
-        setRendering(true);
         setPageNumber(next);
         viewport.current?.scrollTo?.(0, 0);
     };
@@ -130,6 +132,7 @@ export function PDFPreview({file}: {file: MMFileInfo}) {
             <button type="button" className="tgw-button tgw-button-secondary" aria-label="Zoom PDF out" disabled={zoom <= .5} onClick={() => setZoom((value) => Math.max(.5, value - .25))}>−</button>
             <button type="button" className="tgw-button tgw-button-secondary" onClick={() => setZoom(1)} title="Fit PDF to width">{Math.round(zoom * 100)}%</button>
             <button type="button" className="tgw-button tgw-button-secondary" aria-label="Zoom PDF in" disabled={zoom >= 3} onClick={() => setZoom((value) => Math.min(3, value + .25))}>+</button>
+            <PreviewCopyButton label="Copy page as image" image={rendering ? undefined : () => canvas.current}/>
         </div>
         <div className="tgw-pdf-viewport" ref={viewport} tabIndex={0} aria-label="PDF pages" aria-busy={rendering}>
             {rendering && <div className="tgw-pdf-rendering" role="status">Rendering page…</div>}

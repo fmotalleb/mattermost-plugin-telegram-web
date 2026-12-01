@@ -1,6 +1,8 @@
 // Exercise both message formatting paths and modal controls without jsdom's missing SVG layout.
 const {React, ReactDOM, container, tick, ok, report, dom} = require('./harness');
 const renders = [];
+let copiedSource;
+Object.defineProperty(dom.window.navigator, 'clipboard', {value: {writeText: async (text) => { copiedSource = text; }}});
 let config;
 require.cache[require.resolve('mermaid')] = {id: require.resolve('mermaid'), filename: require.resolve('mermaid'), loaded: true, exports: {
     __esModule: true,
@@ -35,6 +37,8 @@ const click = (node) => node.dispatchEvent(new dom.window.MouseEvent('click', {b
         ok(!!container.querySelector('[role="dialog"] svg') && document.activeElement.textContent === 'Close', 'modal renders its own SVG and takes keyboard focus');
         const svgIds = [...container.querySelectorAll('svg')].map((svg) => svg.id);
         ok(new Set(svgIds).size === svgIds.length, 'inline and modal diagrams have independent SVG ids');
+        click(container.querySelector('[aria-label="Copy Mermaid source"]'));
+        ok(copiedSource === 'flowchart LR\nA-->B', 'diagram preview copies the original Mermaid source');
         click(container.querySelector('[aria-label="Zoom in"]')); await tick(20);
         ok(container.querySelector('output').textContent === '120%', 'zoom in increases scale');
         click(container.querySelector('[aria-label="Zoom out"]')); await tick(20);

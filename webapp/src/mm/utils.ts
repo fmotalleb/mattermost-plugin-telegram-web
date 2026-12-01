@@ -413,25 +413,25 @@ export function memberCountLabel(count: number): string {
     return `${short} ${pluralize(count, 'member')}`;
 }
 
-export function copyToClipboard(text: string): Promise<void> {
+export async function copyToClipboard(text: string, trigger = document.activeElement): Promise<void> {
     if (navigator.clipboard && navigator.clipboard.writeText) {
         return navigator.clipboard.writeText(text);
     }
-    return new Promise((resolve) => {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
+    const previous = document.activeElement;
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    // Keep the temporary selection inside the active dialog's focus trap.
+    (trigger?.closest('[aria-modal="true"]') || document.body).appendChild(textarea);
+    try {
+        textarea.focus({preventScroll: true});
         textarea.select();
-        try {
-            document.execCommand('copy');
-        } catch (err) {
-            // ignore
-        }
-        document.body.removeChild(textarea);
-        resolve();
-    });
+        if (!document.execCommand('copy')) throw new Error('Clipboard is unavailable');
+    } finally {
+        textarea.remove();
+        if (previous instanceof HTMLElement && previous.isConnected) previous.focus({preventScroll: true});
+    }
 }
 
 /**

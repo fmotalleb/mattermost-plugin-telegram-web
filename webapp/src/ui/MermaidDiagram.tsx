@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {overlayRoot} from './portal';
+import {PreviewCopyButton} from './PreviewCopyButton';
 
 let nextDiagram = 0;
 let engine: Promise<typeof import('mermaid')['default']>;
@@ -58,7 +59,7 @@ function DiagramModal({source, onClose}: {source: string; onClose: () => void}) 
     const reset = () => { setZoom(1); viewport.current?.scrollTo?.(0, 0); };
     useEffect(() => {
         const previous = document.activeElement as HTMLElement;
-        const controls = () => Array.from(dialog.current?.querySelectorAll<HTMLElement>('button, [tabindex="0"]') || []);
+        const controls = () => Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]') || []);
         controls()[0]?.focus();
         const keydown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); onClose(); }
@@ -91,6 +92,7 @@ function DiagramModal({source, onClose}: {source: string; onClose: () => void}) 
                 <output aria-live="polite">{Math.round(zoom * 100)}%</output>
                 <button type="button" className="tgw-button" aria-label="Zoom in" disabled={zoom >= 5} onClick={() => changeZoom(1.2)}>+</button>
                 <button type="button" className="tgw-button" onClick={reset}>Reset view</button>
+                <PreviewCopyButton label="Copy Mermaid source" text={source}/>
                 <span>Scroll to zoom · Drag to pan</span>
             </div>
             <div className="tgw-mermaid-viewport" ref={viewport} tabIndex={0} aria-label="Diagram canvas; use arrow keys to pan"

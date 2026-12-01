@@ -953,9 +953,23 @@ class CDP {
         }
 
         if (process.env.TGW_IMAGE_VIEWER_ONLY) {
+            await cdp.send('Browser.grantPermissions', {origin: new URL(baseUrl).origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite']});
+            const clipboardImageSize = `(async () => {
+                const [item] = await navigator.clipboard.read();
+                if (!item?.types.includes('image/png')) return '';
+                const bitmap = await createImageBitmap(await item.getType('image/png'));
+                return bitmap.width + 'x' + bitmap.height;
+            })()`;
             await cdp.waitFor('!!document.querySelector(".tgw-attachment-image")',10000,'image attachment');
             await cdp.eval(`(async () => {await document.fonts.ready;const node=document.querySelector('.tgw-attachment-image');node.scrollIntoView({block:'center'});await Promise.all(Array.from(node.querySelectorAll('img')).map(image=>image.decode().catch(()=>{})));node.click();})()`);
             await cdp.waitFor('document.querySelector(".tgw-image-viewer img")?.naturalWidth > 0',10000,'original image load');
+            const originalImageSize = await cdp.eval(`(() => {
+                const image = document.querySelector('.tgw-image-viewer img');
+                return image.naturalWidth + 'x' + image.naturalHeight;
+            })()`);
+            await cdp.clickSelector('[aria-label="Copy image"]');
+            await cdp.waitFor(`${clipboardImageSize}.then(size => size === ${JSON.stringify(originalImageSize)})`, 5000, 'original PNG on the clipboard');
+            ok(await cdp.eval(clipboardImageSize) === originalImageSize, 'image preview copies the original resolution as PNG');
             await sleep(100);
             const fit = await cdp.eval(`(() => {
                 const dialog=document.querySelector('.tgw-image-viewer').getBoundingClientRect();
@@ -1059,6 +1073,9 @@ class CDP {
             await cdp.type('300');
             await editorButton('Apply size');
             ok(await dimensions() === '300 × 500 px', 'resize preserves the aspect ratio by default');
+            await cdp.clickSelector('[aria-label="Copy edited image"]');
+            await cdp.waitFor(`${clipboardImageSize}.then(size => size === '300x500')`, 5000, 'edited PNG on the clipboard');
+            ok(await cdp.eval(clipboardImageSize) === '300x500', 'image editor copies the edited output at its export dimensions');
 
             await cdp.eval(`(() => {
                 const click = HTMLAnchorElement.prototype.click;

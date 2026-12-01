@@ -556,7 +556,9 @@ function buildPostMenu(post: MMPost | undefined, handlers: BuildMenuHandlers, ur
         {
             key: 'copy',
             label: 'Copy text',
-            onClick: () => copyToClipboard(post.message || '').then(() => handlers.toast('Message copied', 'success')),
+            onClick: () => copyToClipboard(post.message || '')
+                .then(() => handlers.toast('Message copied', 'success'))
+                .catch(() => handlers.toast('Could not copy the message', 'error')),
         },
         {key: 'unread', label: 'Mark as unread', onClick: () => handlers.markUnread(post)},
     ];

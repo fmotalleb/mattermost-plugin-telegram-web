@@ -9,6 +9,7 @@ import {useTg} from './context';
 import {filesOfPost} from './MessageList';
 import {ImageEditor} from './ImageEditor';
 import {overlayRoot} from './portal';
+import {PreviewCopyButton} from './PreviewCopyButton';
 import {IconBack, IconClose, IconDownload, IconForward} from './primitives';
 
 type View = {scale: number; x: number; y: number};
@@ -94,6 +95,7 @@ function ImageCanvas({src, name, editing, onEdit, onReady}: ImageCanvasProps) {
             <button type="button" disabled={!ready} onClick={() => { setView(constrain({scale: 1, x: 0, y: 0})); }}>100%</button>
             <span className="tgw-image-viewer-hint">Scroll to zoom · Drag to pan</span>
             <button type="button" className="tgw-image-viewer-edit" disabled={!ready} onClick={() => onEdit(source.current)}>Edit</button>
+            <PreviewCopyButton label="Copy image" image={ready ? () => source.current : undefined} className="tgw-image-viewer-copy" iconOnly/>
         </div>}
         <div className={`tgw-image-viewer-viewport${dragging ? ' tgw-image-viewer-dragging' : ''}`} ref={viewport} tabIndex={onEdit ? 0 : undefined} aria-label={onEdit ? 'Image canvas; scroll to zoom, drag to pan' : undefined}
             onClick={(event) => {

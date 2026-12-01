@@ -408,7 +408,8 @@ export function ChatView({quick = false}: {quick?: boolean}) {
                     const basename = (window as any).basename || '';
                     const path = channel.type === 'D' || channel.type === 'G' ? `messages/${channel.name}` : `channels/${channel.name}`;
                     const url = `${window.location.origin}${basename}/${teamName ? `${teamName}/` : ''}${path}`;
-                    copyToClipboard(url).then(() => actions.toast('Group link copied', 'success'));
+                    copyToClipboard(url).then(() => actions.toast('Group link copied', 'success'))
+                        .catch(() => actions.toast('Could not copy the group link', 'error'));
                 },
             },
             {
