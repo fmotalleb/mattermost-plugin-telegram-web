@@ -46,6 +46,8 @@ if (!fs.existsSync(bundlePath)) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const markdownFixture = '# Attachment guide\n\n**Rendered Markdown**\n\n' +
+    Array.from({length: 100}, (_, index) => `- Step ${index + 1}`).join('\n');
 
 // Sets in the fixture state (profilesInChannel, channelsInTeam, ...) do not survive JSON, so they
 // are tagged on the way out and rebuilt in the page.
@@ -141,6 +143,9 @@ posts.p2.metadata.files = [
     {id:'browser-pdf',name:'local-preview.pdf',extension:'pdf',mime_type:'application/pdf',size:2000},
     {id:'browser-text',name:'local-notes.txt',extension:'txt',mime_type:'text/plain',size:100},
 ];
+if (${Boolean(process.env.TGW_PREVIEW_ONLY)}) posts.p2.metadata.files.push(
+    {id:'browser-markdown',name:'local-guide.md',extension:'md',mime_type:'text/markdown',size:${markdownFixture.length}},
+);
 const stockExtraIds = [];
 // Enough unread history to distinguish opening at the boundary from opening at the bottom.
 for (let n = 0; n < 30; n++) {
@@ -162,7 +167,7 @@ const viewTracking = new Map([
 const nativeFetch = window.fetch.bind(window);
 window.fetch = ${String(global.fetch)};
 const fixtureFetch = window.fetch;
-window.fetch = (url, options) => /^\\/api\\/v4\\/files\\/browser-(pdf|text)$/.test(String(url))
+window.fetch = (url, options) => /^\\/api\\/v4\\/files\\/browser-(pdf|text|markdown)$/.test(String(url))
     ? nativeFetch(url, options) : fixtureFetch(url, options);
 if (${Boolean(process.env.TGW_CHAT_DENSITY_ONLY)}) {
     const fetch = window.fetch;
@@ -481,6 +486,9 @@ class CDP {
         }
         if (pathname === '/api/v4/files/browser-text') {
             response.writeHead(200, {'Content-Type':'text/plain'}); response.end('A plain text attachment.'); return;
+        }
+        if (pathname === '/api/v4/files/browser-markdown') {
+            response.writeHead(200, {'Content-Type':'text/markdown'}); response.end(markdownFixture); return;
         }
         if (request.url === '/' || request.url.startsWith('/?')) {
             response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
@@ -948,7 +956,35 @@ class CDP {
             await cdp.openComposerPreview();
             await cdp.waitFor('!!document.querySelector(".tgw-composer-preview ol li strong")', 5000, 'fallback ordered preview');
             await checkNumberedList('.tgw-composer-preview ol', 'Built-in Markdown preview');
-            report('MESSAGE PREVIEW BROWSER TEST');
+
+            await cdp.clickSelector('[aria-label="Close message preview"]');
+            await cdp.clickSelector('[aria-label="Preview local-guide.md"]');
+            await cdp.waitFor('document.querySelector(".tgw-file-preview-markdown h1")?.textContent === "Attachment guide"', 5000, 'rendered Markdown attachment');
+            const previewLayout = () => cdp.eval(`(() => {
+                const dialog = document.querySelector('[aria-label="local-guide.md"]').getBoundingClientRect();
+                const content = document.querySelector('.tgw-file-preview-markdown');
+                return {full: dialog.left === 0 && dialog.top === 0 && dialog.width === innerWidth && dialog.height === innerHeight,
+                    scrollable: content.scrollHeight > content.clientHeight, scroll: content.scrollTop};
+            })()`);
+            const toggle = '.tgw-modal-footer button:first-child';
+            ok(!(await previewLayout()).full, 'the attachment opens in a dialog');
+            await cdp.eval("document.querySelector('.tgw-file-preview-markdown').scrollTop = 160");
+            await cdp.clickSelector(toggle);
+            const expanded = await previewLayout();
+            ok(expanded.full && expanded.scrollable && expanded.scroll === 160, 'full screen fills the viewport and preserves document scroll');
+            await cdp.send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 1, mobile: false});
+            ok((await previewLayout()).full, 'full screen fits a narrow viewport');
+            const escape = async () => {
+                for (const type of ['keyDown', 'keyUp']) {
+                    await cdp.send('Input.dispatchKeyEvent', {type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+                }
+            };
+            await escape();
+            await cdp.waitFor('document.querySelector(".tgw-modal-footer button")?.textContent.trim() === "Full screen"', 5000, 'exit full screen');
+            ok(!(await previewLayout()).full, 'Escape returns to the attachment dialog');
+            await escape();
+            await cdp.waitFor('!document.querySelector(\'[aria-label="local-guide.md"]\')', 5000, 'close attachment');
+            report('MARKDOWN PREVIEW BROWSER TEST');
             return;
         }
 

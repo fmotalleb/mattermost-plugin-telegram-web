@@ -8,6 +8,11 @@ const pdfModule = require('../src/mm/pdf');
 const {TgContext} = require('../src/ui/context');
 const {Attachment} = require('../src/ui/MessageList');
 const {Modals} = require('../src/ui/Modals');
+const mermaidModule = require.resolve('mermaid');
+require.cache[mermaidModule] = {id: mermaidModule, filename: mermaidModule, loaded: true, exports: {
+    __esModule: true,
+    default: {initialize() {}, render: async () => ({svg: '<svg viewBox="0 0 100 100"></svg>'})},
+}};
 setStore(store);
 const root = ReactDOM.createRoot(container);
 const files = [
@@ -16,7 +21,9 @@ const files = [
     {id: 'preview-big', name: 'large.log', mime_type: 'text/plain', size: 3 * 1024 * 1024},
     {id: 'preview-zip', name: 'archive.zip', mime_type: 'application/zip', size: 100},
     {id: 'preview-big-pdf', name: 'large.pdf', mime_type: 'application/pdf', size: 26 * 1024 * 1024},
+    {id: 'preview-markdown', name: 'README.MD', mime_type: 'application/octet-stream', size: 200},
 ];
+const markdownSource = '# Guide\n\n**Hello** فارسی\n\n<script>window.executed = true</script>\n\n```mermaid\nflowchart LR\nA-->B\n```';
 const originalFetch = global.fetch;
 let requests = [], failNext = false, engineLoads = 0, destroyed = 0, cancelled = 0, parsed = [], rendered = [], badPDF = false;
 let finishPending;
@@ -71,6 +78,7 @@ global.fetch = async (url, options) => {
     if (!String(url).includes('/files/preview-')) return originalFetch(url, options);
     requests.push({url, options});
     if (failNext) {failNext = false; return new Response('', {status: 403});}
+    if (String(url).endsWith('preview-markdown')) return new Response(markdownSource);
     return new Response(String(url).endsWith('preview-pdf') ? '%PDF-1.4 test' : '<script>window.executed = true</script>\nHello فارسی');
 };
 function Fixture() {
@@ -95,7 +103,8 @@ const close = async () => {
 (async () => {
     root.render(React.createElement(Fixture));
     await wait(() => document.querySelector('.tgw-attachment-file'));
-    ok(filePreviewKind({name: 'README.md', mime_type: 'application/octet-stream'}) === 'text', 'text extensions work with generic MIME types');
+    ok(filePreviewKind(files.at(-1)) === 'markdown' && filePreviewKind({name: 'guide.markdown'}) === 'markdown' &&
+        filePreviewKind({name: 'guide', mime_type: 'Text/Markdown; charset=UTF-8'}) === 'markdown', 'Markdown is recognized by extension or MIME type');
     ok(!filePreviewKind(files[3]), 'binary archives keep downloading');
     ok(engineLoads === 0, 'PDF.js is not loaded when mounting the UI');
     open('notes.txt');
@@ -216,6 +225,49 @@ const close = async () => {
     const destroyBefore = destroyed;
     await close(); finishPending(); await tick(30);
     ok(!dialog() && !document.querySelector('canvas') && destroyed > destroyBefore, 'closing during PDF initialization releases the task and prevents late rendering');
+    const markdownLink = document.querySelector('[aria-label="Preview README.MD"]');
+    markdownLink.focus();
+    click(markdownLink);
+    const documentRegion = await wait(() => dialog()?.querySelector('.tgw-file-preview-markdown'));
+    ok(documentRegion?.querySelector('h1')?.textContent === 'Guide' && documentRegion?.querySelector('strong')?.textContent === 'Hello',
+        'a Markdown attachment uses the message renderer and formats headings and emphasis');
+    ok(documentRegion?.textContent.includes('<script>') && !dialog()?.querySelector('script') && !window.executed,
+        'the fallback Markdown renderer displays raw HTML as text');
+    const fullScreen = Array.from(dialog().querySelectorAll('button')).find((node) => node.textContent === 'Full screen');
+    fullScreen.focus();
+    click(fullScreen);
+    await wait(() => fullScreen.textContent === 'Exit full screen');
+    ok(document.activeElement === fullScreen && dialog().querySelector('.tgw-file-preview-markdown') === documentRegion,
+        'full screen preserves focus and the document element');
+    const openDiagram = await wait(() => documentRegion.querySelector('.tgw-mermaid-open:enabled'));
+    openDiagram?.focus();
+    click(openDiagram);
+    const diagram = await wait(() => document.querySelector('.tgw-mermaid-modal'));
+    await wait(() => diagram?.contains(document.activeElement));
+    ok(diagram?.contains(document.activeElement), 'a diagram in the attachment takes focus over the full-screen document');
+    const escape = () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+    escape();
+    await wait(() => !document.querySelector('.tgw-mermaid-modal'));
+    ok(document.activeElement === openDiagram && fullScreen.textContent === 'Exit full screen', 'Escape closes the diagram first and restores focus');
+    escape();
+    await wait(() => fullScreen.textContent === 'Full screen');
+    ok(dialog()?.contains(documentRegion), 'Escape exits full screen and keeps the attachment open');
+    click(dialog().querySelector('[aria-label="Copy text"]'));
+    await wait(() => copied.at(-1) === markdownSource);
+    ok(copied.at(-1) === markdownSource, 'Markdown copy preserves the original source');
+    await close();
+    ok(document.activeElement === markdownLink, 'closing the attachment restores focus to its chat link');
+    let hostFormatted;
+    window.PostUtils = {
+        formatText: (text, options) => { hostFormatted = options.markdown && text.includes('# Guide'); return text; },
+        messageHtmlToComponent: () => React.createElement('h1', null, 'Host-rendered guide'),
+    };
+    click(markdownLink);
+    await wait(() => dialog()?.querySelector('.tgw-message-body h1'));
+    ok(hostFormatted && dialog()?.querySelector('.tgw-message-body h1')?.textContent === 'Host-rendered guide',
+        'the attachment uses Mattermost’s Markdown renderer when available');
+    delete window.PostUtils;
+    await close();
     window.basename = '/mattermost';
     ok(pdfModule.pdfAssetURL('pdf.worker.min.mjs').startsWith('/mattermost/plugins/com.telegramweb.ui/public/pdfjs/'), 'PDF asset URLs respect a Mattermost subpath');
     window.basename = '';

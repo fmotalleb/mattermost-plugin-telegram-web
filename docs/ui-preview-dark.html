@@ -4823,8 +4823,13 @@ body.tgw-root-active {
 .tgw-root .tgw-mermaid-stage { box-sizing: border-box; padding: 24px; user-select: none; }
 .tgw-root .tgw-mermaid-stage .tgw-mermaid-svg svg { width: 100%; max-width: none !important; height: auto; pointer-events: none; }
 
-/* PDF and plain-text attachment previews. */
+/* Attachment previews. */
 .tgw-root .tgw-modal:has(.tgw-file-preview) .tgw-modal-footer { flex-wrap: wrap; }
+
+.tgw-root .tgw-modal-backdrop-full-screen { padding: 0; }
+.tgw-root .tgw-modal-backdrop-full-screen > .tgw-modal { height: 100%; max-height: none; border-radius: 0; }
+.tgw-root .tgw-modal-backdrop-full-screen > .tgw-modal > .tgw-modal-body,
+.tgw-root .tgw-modal-backdrop-full-screen .tgw-file-preview { flex: 1; min-height: 0; }
 
 .tgw-root .tgw-file-preview {
     height: 65vh;
@@ -4849,7 +4854,15 @@ body.tgw-root-active {
     user-select: text;
 }
 
+.tgw-root .tgw-file-preview-markdown {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 12px;
+    user-select: text;
+}
 
+.tgw-root .tgw-file-preview-markdown img { max-width: 100%; height: auto; }
 
 /* Small recovery actions and file links use the same interactive affordances. */
 .tgw-root button:is(.tgw-command-message, .tgw-mention-message) {

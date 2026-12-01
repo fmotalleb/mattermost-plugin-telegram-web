@@ -315,12 +315,22 @@ export function renderFallback(message: string, mentionKeys?: Array<{key: string
         }
         const lines = block.split('\n');
         const listItem = /^ {0,3}([-*+]\s+|\d+[.)]\s+)(.*)$/;
+        const heading = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*\r?$/;
         let plain: string[] = [];
         const flush = () => {
             if (plain.length) nodes.push(...renderInline(plain.join('\n'), blockIndex * 10000 + nodes.length, mentionKeys));
             plain = [];
         };
         for (let i = 0; i < lines.length;) {
+            const title = heading.exec(lines[i]);
+            if (title) {
+                flush();
+                const Heading = ('h' + title[1].length) as 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+                const label = (title[2] || '').replace(/(?:^|[ \t]+)#+$/, '');
+                nodes.push(<Heading key={`heading-${blockIndex}-${i}`}>{renderInline(label, blockIndex * 10000 + i, mentionKeys)}</Heading>);
+                i++;
+                continue;
+            }
             const match = listItem.exec(lines[i]);
             if (!match) { plain.push(lines[i++]); continue; }
             flush();

@@ -20,19 +20,33 @@ import {PreviewCopyButton} from './PreviewCopyButton';
 import {overlayRoot} from './portal';
 import {Avatar, IconClose, IconDownload} from './primitives';
 import {customFolderIcon, folderIcon, folderIconChoices} from './FolderIcons';
+import {MessageBody} from './render';
 
-export function ModalShell({title, children, footer, width = 460, onClose, manageFocus = false}: {title: string; children: React.ReactNode; footer?: React.ReactNode; width?: number; onClose: () => void; manageFocus?: boolean}) {
+interface ModalShellProps {
+    title: string;
+    children: React.ReactNode;
+    footer?: React.ReactNode;
+    width?: number;
+    onClose: () => void;
+    onExitFullScreen?: () => void;
+    manageFocus?: boolean;
+}
+
+export function ModalShell({title, children, footer, width = 460, onClose, onExitFullScreen, manageFocus = false}: ModalShellProps) {
     const dialog = useRef<HTMLDivElement>(null);
-    const latestClose = useRef(onClose);
-    latestClose.current = onClose;
+    const escapeAction = useRef(onClose);
+    escapeAction.current = onExitFullScreen || onClose;
     React.useLayoutEffect(() => {
         if (!manageFocus) return;
         const previous = document.activeElement as HTMLElement;
         const controls = () => Array.from(dialog.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') || []);
+        // A Mermaid block can open its own viewer above the file preview.
+        const diagramOpen = () => overlayRoot().querySelector('.tgw-mermaid-modal');
         controls()[0]?.focus();
         const onKey = (event: KeyboardEvent) => {
+            if ((event.key !== 'Escape' && event.key !== 'Tab') || diagramOpen()) return;
             if (event.key === 'Escape') {
-                event.preventDefault(); event.stopImmediatePropagation(); latestClose.current();
+                event.preventDefault(); event.stopImmediatePropagation(); escapeAction.current();
             } else if (event.key === 'Tab') {
                 const items = controls();
                 const index = items.indexOf(document.activeElement as HTMLElement);
@@ -41,7 +55,7 @@ export function ModalShell({title, children, footer, width = 460, onClose, manag
             }
         };
         const onFocus = (event: FocusEvent) => {
-            if (!dialog.current?.contains(event.target as Node)) controls()[0]?.focus();
+            if (!dialog.current?.contains(event.target as Node) && !diagramOpen()) controls()[0]?.focus();
         };
         document.addEventListener('keydown', onKey, true);
         document.addEventListener('focusin', onFocus);
@@ -52,18 +66,19 @@ export function ModalShell({title, children, footer, width = 460, onClose, manag
         };
     }, [manageFocus]);
     useEffect(() => {
+        if (manageFocus) return;
         const onKey = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
-                onClose();
+                escapeAction.current();
             }
         };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
-    }, [onClose]);
+    }, [manageFocus]);
 
     return createPortal(
-        <div className="tgw-modal-backdrop" onMouseDown={(event) => (event.target === event.currentTarget ? onClose() : undefined)}>
-            <div ref={dialog} className="tgw-modal" style={{width}} role="dialog" aria-modal="true" aria-label={title}>
+        <div className={onExitFullScreen ? 'tgw-modal-backdrop tgw-modal-backdrop-full-screen' : 'tgw-modal-backdrop'} onMouseDown={(event) => (event.target === event.currentTarget ? onClose() : undefined)}>
+            <div ref={dialog} className="tgw-modal" style={{width: onExitFullScreen ? '100%' : width}} role="dialog" aria-modal="true" aria-label={title}>
                 <header className="tgw-modal-header">
                     <span>{title}</span>
                     <button type="button" className="tgw-icon-button" onClick={onClose} title="Close">
@@ -927,12 +942,16 @@ export function FilePreviewModal({file}: {file: MMFileInfo}) {
     const [text, setText] = useState<string | undefined>();
     const [error, setError] = useState('');
     const [attempt, setAttempt] = useState(0);
+    const [fullScreen, setFullScreen] = useState(false);
+    const markdown = useMemo(() => kind === 'markdown' && text ? <div className="tgw-file-preview-markdown" tabIndex={0} role="region" aria-label="Markdown document">
+        <MessageBody message={text} className="tgw-message-text"/>
+    </div> : null, [kind, text]);
     useEffect(() => {
         if (kind === 'pdf') return;
         const controller = new AbortController();
         setText(undefined); setError('');
         const load = async () => {
-            if (kind !== 'text') throw new Error('Preview is unavailable for this file.');
+            if (!kind) throw new Error('Preview is unavailable for this file.');
             if (file.size > 2 * 1024 * 1024) throw new Error('This file is too large to preview. Please download it instead.');
             const blob = await api.getFilePreview(file.id, 2 * 1024 * 1024, controller.signal);
             const content = await blob.text();
@@ -941,16 +960,19 @@ export function FilePreviewModal({file}: {file: MMFileInfo}) {
         load().catch((err) => { if (!controller.signal.aborted) setError(err.message || 'Could not load this file.'); });
         return () => controller.abort();
     }, [file.id, file.size, kind, attempt]);
-    return <ModalShell title={file.name} width={1000} manageFocus onClose={actions.closeModal} footer={<>
-        {kind === 'text' && <PreviewCopyButton label="Copy text" text={text}/>}
+    return <ModalShell title={file.name} width={1000} manageFocus onClose={actions.closeModal} onExitFullScreen={fullScreen ? () => setFullScreen(false) : undefined} footer={<>
+        {kind === 'markdown' && <button type="button" className="tgw-button tgw-button-secondary" onClick={() => setFullScreen((value) => !value)}>
+            {fullScreen ? 'Exit full screen' : 'Full screen'}
+        </button>}
+        {(kind === 'text' || kind === 'markdown') && <PreviewCopyButton label="Copy text" text={text}/>}
         {canSaveFileAs() && <button type="button" className="tgw-button" onClick={() => saveFileAs(file, actions.toast)}>Save as…</button>}
         <a className="tgw-button" href={api.fileDownloadURL(file.id)} download={file.name}><IconDownload size={18}/>Download</a>
     </>}>
         <div className="tgw-file-preview">
             {kind === 'pdf' ? <PDFPreview file={file}/>
                 : error ? <div role="alert">{error} <button type="button" className="tgw-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></div>
-                    : text !== undefined ? <pre className="tgw-file-preview-text" tabIndex={0}>{text || 'This file is empty.'}</pre>
-                        : <div role="status">Loading file…</div>}
+                    : text === undefined ? <div role="status">Loading file…</div>
+                        : markdown || <pre className="tgw-file-preview-text" tabIndex={0}>{text || 'This file is empty.'}</pre>}
         </div>
     </ModalShell>;
 }
