@@ -38,7 +38,7 @@ const make = (path: string, opts: {filled?: boolean; viewBox?: string; fillRule?
 };
 
 export const IconTodo = make('M3 6l1.5 1.5L7 4M10 6h11M3 13l1.5 1.5L7 11M10 13h11M3 20l1.5 1.5L7 18M10 20h11');
-export const IconPlus = make('M12 5v14M5 12h14');
+export const IconSliders = make('M4 8h3m4 0h9M4 16h9m4 0h3M9 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm6 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z');
 export const IconMenu = make('M3 6h18M3 12h18M3 18h18');
 export const IconSearch = make('M10.5 3a7.5 7.5 0 1 0 4.55 13.45l4.25 4.25 1.4-1.4-4.25-4.25A7.5 7.5 0 0 0 10.5 3Zm0 2a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11Z', {filled: true});
 export const IconMattermost = ({size = 24}: IconProps) => (

@@ -158,7 +158,12 @@ root.render(React.createElement(TelegramUI));
         Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value);
         input.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
     };
-    (await waitFor(() => namedButton('Create folder'))).click();
+    const editFolders = await waitFor(() => namedButton('Edit folders'));
+    ok(editFolders === document.querySelector('.tgw-folders')?.lastElementChild && editFolders.textContent === 'Edit',
+        'the Edit control is the final item in the folder list');
+    editFolders.click();
+    await waitFor(() => document.querySelector('.tgw-folder-manager'));
+    (await waitFor(() => dialogButton('Create folder'))).click();
     const folderName = await waitFor(() => document.querySelector('#tgw-folder-edit input'));
     setInput(folderName, 'Project triage');
     const search = document.querySelector('[aria-label="Search chats"]');
@@ -170,7 +175,6 @@ root.render(React.createElement(TelegramUI));
     ok(folderCount('Project triage') === '11', 'a personal folder counts unread messages from its selected chat');
     const personalChats = () => Array.from(document.querySelectorAll('.tgw-chat-row')).map((row) => row.textContent);
     ok(personalChats().length === 1 && personalChats()[0].includes('Town Square'), 'the personal folder displays only the selected chat');
-    ok(!!document.querySelector('.tgw-user-panel .tgw-folder-add'), 'Add folder is in the sidebar footer');
     folderBtn('Project triage').dispatchEvent(new dom.window.MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
     await waitFor(() => namedButton('Edit folder', '.tgw-menu-item'));
     ok(!!namedButton('Edit folder', '.tgw-menu-item') && !!namedButton('Manage folders', '.tgw-menu-item'),
@@ -284,8 +288,9 @@ root.render(React.createElement(TelegramUI));
         input.click();
         await waitFor(() => !input.disabled && !input.checked);
     }
-    ok(folderIds().length === 0 && !!document.querySelector('.tgw-folder-add') && personalChats().some((row) => row.includes('Town Square')),
-        'hiding every folder keeps the All chat list and creation control available');
+    ok(folderIds().length === 0 && document.querySelector('.tgw-folders')?.firstElementChild === editFolders &&
+        personalChats().some((row) => row.includes('Town Square')),
+        'hiding every folder keeps the All chat list and Edit control available');
     for (const input of otherVisible) {
         input.click();
         await waitFor(() => !input.disabled && input.checked);

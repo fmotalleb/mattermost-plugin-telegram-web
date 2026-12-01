@@ -696,10 +696,10 @@ class CDP {
                     const row = document.querySelector('.tgw-chat-row');
                     const body = row.querySelector('.tgw-chat-row-body');
                     const footer = document.querySelector('.tgw-user-panel');
-                    const addButton = footer.querySelector('.tgw-folder-add');
+                    const account = footer.querySelector('.tgw-user-button');
                     const icon = document.querySelector('.tgw-folders .tgw-folder-icon svg');
                     return row.clientHeight >= 52 && row.scrollWidth === row.clientWidth && body.clientHeight <= row.clientHeight &&
-                        icon.getBoundingClientRect().width === 32 && addButton.getBoundingClientRect().right <= footer.getBoundingClientRect().right;
+                        icon.getBoundingClientRect().width === 32 && account.getBoundingClientRect().right <= footer.getBoundingClientRect().right;
                 })()`), `mobile rows and footer fit at ${size}px`);
             }
             await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape'});
@@ -732,7 +732,7 @@ class CDP {
             ok(await cdp.eval(sidebar(420)), 'desktop starts at 420px');
             ok(await cdp.eval(`(() => {const rail = document.querySelector('.tgw-folders'); return rail.clientWidth === 71 &&
                 getComputedStyle(rail).flexDirection === 'column' && rail.querySelector('[data-folder-id="cat-dm"] svg').getBoundingClientRect().width === 32 &&
-                document.querySelector('.tgw-folder-add').getBoundingClientRect().top >= rail.getBoundingClientRect().bottom;})()`), 'desktop folders are a 72px vertical strip with icons');
+                rail.lastElementChild.matches('[aria-label="Edit folders"]');})()`), 'desktop folders and Edit share the 72px vertical strip');
             await dragGrip(50);
             await cdp.waitFor(sidebar(470), 3000, 'pointer drag expands the list');
             await cdp.clickSelector('.tgw-sidebar-toggle');
@@ -779,7 +779,8 @@ class CDP {
             await cdp.waitFor('!!document.querySelector(".tgw-shell-mobile")', 3000, 'mobile layout');
             if (await cdp.eval('!!document.querySelector(".tgw-shell-chat-open")')) await cdp.clickSelector('.tgw-back-button');
             ok(await cdp.eval(`${sidebar(390)} && !document.querySelector('${grip}') &&
-                getComputedStyle(document.querySelector('.tgw-folders')).flexDirection === 'row'`), 'mobile keeps a full-width list and horizontal folder navigation');
+                getComputedStyle(document.querySelector('.tgw-folders')).flexDirection === 'row' &&
+                document.querySelector('.tgw-folders').lastElementChild.matches('[aria-label="Edit folders"]')`), 'mobile keeps Edit in the horizontal folder navigation');
             await viewport(1440);
             await cdp.waitFor(sidebar(140), 3000, 'desktop mode restored after mobile');
             await cdp.clickSelector('.tgw-sidebar-toggle');

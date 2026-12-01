@@ -40,7 +40,7 @@ import {FOLDER_WIDTH, SidebarDivider, useSidebarSize} from './SidebarSize';
 import {useTg} from './context';
 import {isContextMenuKey, Menu, menuPositionFromElement} from './menu';
 import type {MenuEntry} from './menu';
-import {Avatar, IconBell, IconMenu, IconMattermost, IconMute, IconNewChat, IconPlus, IconSearch, IconSettings, IconUser, IconUsers} from './primitives';
+import {Avatar, IconBell, IconMenu, IconMattermost, IconMute, IconNewChat, IconSearch, IconSettings, IconSliders, IconUser, IconUsers} from './primitives';
 
 type SidebarMenu = {x: number; y: number; align?: 'left' | 'right'; trigger?: HTMLElement} &
     ({items: MenuEntry[]} | {folderId: string});
@@ -718,6 +718,11 @@ function SidebarContents({myId}: {myId: string}) {
                     })}
                     {failedMove && <button type="button" className="tgw-folder tgw-folder-retry" disabled={savingMove}
                         onClick={() => void moveFolder(failedMove)}>Retry order</button>}
+                    <button type="button" className="tgw-folder" aria-label="Edit folders" title="Edit folders"
+                        onClick={() => actions.openModal('folders')}>
+                        <span className="tgw-folder-label">Edit</span>
+                        <span className="tgw-folder-icon"><IconSliders size={32}/></span>
+                    </button>
                 </nav>
             )}
 
@@ -787,13 +792,6 @@ function SidebarContents({myId}: {myId: string}) {
             </div>
 
             <footer className="tgw-user-panel">
-                {settings.folderTabs && !(isMobile && showSearch) && (
-                    <button type="button" className="tgw-folder tgw-folder-add" aria-label="Create folder" title="Create folder"
-                        onClick={() => actions.openModal('folderEditor')}>
-                        <span className="tgw-folder-icon"><IconPlus size={32}/></span>
-                        <span className="tgw-folder-label">Add folder</span>
-                    </button>
-                )}
                 <button type="button" className="tgw-user-button" ref={userButtonRef} onClick={openUserMenu} aria-label="Account menu" title="Account menu">
                     <Avatar userId={myId} name={me ? displayName(me) : ''} size={40} status={myStatus} showStatus
                         previewProfile={!size.compact && (isMobile || !settings.folderTabs)}/>

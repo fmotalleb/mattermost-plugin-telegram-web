@@ -1063,9 +1063,7 @@
     pointer-events: none;
 }
 
-.tgw-folder-add { width: 100%; color: var(--tgw-accent); }
 .tgw-shell-mobile .tgw-user-panel { display: flex; align-items: center; }
-.tgw-shell-mobile .tgw-folder-add { width: auto; order: 1; }
 .tgw-folder-manager { list-style: none; margin: 0; padding: 0; }
 .tgw-folder-manager-row {
     display: flex;
