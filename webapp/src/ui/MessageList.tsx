@@ -483,9 +483,9 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
         getPostViewers(post.id).then(setViewers).catch(() => setViewers([])).finally(() => setViewersLoading(false));
     }, [post.id, showViewers, viewers.length, viewersLoading]);
 
-    const matchingViewers = viewers
-        .filter((entry) => entry.user.id !== myId)
-        .filter(({user}) => !viewerSearch.trim() || `${displayName(user)} ${user.username || ''}`.toLowerCase().includes(viewerSearch.trim().toLowerCase()));
+    const listedViewers = viewers.filter(({user}) => user.id !== myId && user.id !== post.user_id);
+    const query = viewerSearch.trim().toLowerCase();
+    const matchingViewers = listedViewers.filter(({user}) => !query || `${displayName(user)} ${user.username || ''}`.toLowerCase().includes(query));
 
     // View tracking: fetch the stored counts and report this post as seen once it is actually
     // on screen. jsdom (tests) has no IntersectionObserver — mounted counts as visible there.
@@ -633,8 +633,8 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
                                     />
                                     <div className="tgw-msg-viewers-list">
                                         {viewersLoading && <div className="tgw-msg-viewers-empty">Loading…</div>}
-                                        {!viewersLoading && viewers.length === 0 && <div className="tgw-msg-viewers-empty">No viewer details available</div>}
-                                        {!viewersLoading && viewers.length > 0 && matchingViewers.length === 0 && <div className="tgw-msg-viewers-empty">No matching viewers</div>}
+                                        {!viewersLoading && listedViewers.length === 0 && <div className="tgw-msg-viewers-empty">No viewer details available</div>}
+                                        {!viewersLoading && listedViewers.length > 0 && matchingViewers.length === 0 && <div className="tgw-msg-viewers-empty">No matching viewers</div>}
                                         {matchingViewers.map(({user, viewedAt}) => (
                                             <button type="button" className="tgw-msg-viewer" key={user.id} onClick={() => {setShowViewers(false); actions.openUserChat(user.id);}} title={`Open chat with ${displayName(user)}`}>
                                                 <Avatar userId={user.id} name={displayName(user)} size={24} status=""/>

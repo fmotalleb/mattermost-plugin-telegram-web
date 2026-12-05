@@ -1225,28 +1225,28 @@ root.render(React.createElement(TelegramUI));
         ok(dom.window.__historyPushes.includes('/demo/channels/town-square'), 'opening a chat pushes its Mattermost URL');
         ok(document.activeElement === document.querySelector('.tgw-composer textarea'), 'composer input focused after switching chats');
 
-        // The group eye tally: two seeded viewers on a fresh group message, own view excluded
-        // (both in the set, my own look subtracted → the bubble shows 1).
-        viewTracking.set('p-town-views', new Set([ids.ME, ids.OTHER]));
+        // The tracked views include the author, the current user, and another reader.
+        viewTracking.set('p-town-views', new Set([ids.ME, ids.THIRD, ids.OTHER]));
         handleSocketEvent('posted', {event: 'posted', data: {post: JSON.stringify({
             id: 'p-town-views', create_at: Date.now(), update_at: Date.now(), edit_at: 0, delete_at: 0,
-            user_id: ids.OTHER, channel_id: ids.TOWN, message: 'Group notes for the retro', type: '', props: {}, root_id: '', metadata: {}})}});
+            user_id: ids.THIRD, channel_id: ids.TOWN, message: 'Group notes for the retro', type: '', props: {}, root_id: '', metadata: {}})}});
         await waitFor(() => document.querySelector('.tgw-msg-views'), 3000);
         const townViews = (document.querySelector('.tgw-msg-views')?.textContent || '').trim();
-        ok(townViews === '1', `group messages show the view tally, own view excluded (${townViews || 'nothing'})`);
+        ok(townViews === '2', `group messages show the view tally, own view excluded (${townViews || 'nothing'})`);
         ok(!!document.querySelector('.tgw-msg-views svg'), 'the tally carries the eye icon');
         document.querySelector('.tgw-msg-views')?.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true}));
-        await waitFor(() => document.querySelector('.tgw-msg-viewers'));
-        ok((document.querySelector('.tgw-msg-viewers')?.textContent || '').includes('Alice Anderson'), 'channel tally opens the names of people who saw the post');
+        await waitFor(() => document.querySelector('.tgw-msg-viewer'));
+        const viewerRows = document.querySelectorAll('.tgw-msg-viewer');
+        ok(viewerRows.length === 1 && viewerRows[0].textContent.includes('Alice Anderson'), 'channel seen list excludes the message author and the current user');
         ok(!!document.querySelector('.tgw-msg-viewer time[datetime]'), 'viewer list shows when each person saw the post');
         const viewerSearch = document.querySelector('.tgw-msg-viewers-search');
         ok(!!viewerSearch, 'viewer popup includes a search field');
-        viewerSearch.value = 'nobody';
-        viewerSearch.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
-        await waitFor(() => document.querySelector('.tgw-msg-viewers-empty')?.textContent === 'No matching viewers');
-        viewerSearch.value = 'alice';
-        viewerSearch.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
-        await waitFor(() => (document.querySelector('.tgw-msg-viewers-list')?.textContent || '').includes('Alice Anderson'));
+        setInput(viewerSearch, 'nina');
+        const authorSearchEmpty = await waitFor(() => document.querySelector('.tgw-msg-viewers-empty')?.textContent === 'No matching viewers');
+        ok(authorSearchEmpty, 'searching the seen list by the author’s name returns no matches');
+        setInput(viewerSearch, 'alice');
+        const readerSearchMatch = await waitFor(() => document.querySelector('.tgw-msg-viewer')?.textContent.includes('Alice Anderson'));
+        ok(readerSearchMatch, 'searching the seen list by a reader’s name returns the reader');
 
         // Channels/groups refresh that tally every five seconds — never at the direct-chat
         // one-second cadence. The mount fetch has landed (the eye is on screen), so what
