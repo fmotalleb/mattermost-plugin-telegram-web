@@ -1560,9 +1560,8 @@ root.render(React.createElement(TelegramUI));
     console.log('\n== search ==');
     const searchInput = document.querySelector('.tgw-search input');
     if (searchInput) {
-        const valueSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
-        valueSetter.call(searchInput, 'Alice');
-        searchInput.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
+        const pressSearchEnter = () => searchInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        setInput(searchInput, 'Alice');
         await tick(60);
         ok(document.body.innerHTML.includes('Contacts'), 'global search renders contact results');
         ok(document.body.innerHTML.includes('Alice Anderson (alley)'), 'search results label people as First Last (nickname)');
@@ -1574,20 +1573,32 @@ root.render(React.createElement(TelegramUI));
         dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
         await waitFor(() => !document.querySelector('.tgw-menu'));
 
-        // Wide all-messages search: Enter in the search box opens the full results panel.
-        valueSetter.call(searchInput, 'Deploy');
-        searchInput.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
+        const beforeChatEnter = calls.length;
+        pressSearchEnter();
+        ok(await waitFor(() => !searchInput.value && document.querySelector('.tgw-chat-header-title')?.textContent === 'Alice Anderson (alley)'),
+            'Enter opens the first chat result');
+        ok(!calls.slice(beforeChatEnter).includes('POST /channels/direct'), 'Enter chooses the chat above the matching contact');
+
+        setInput(searchInput, 'Nina');
+        await waitFor(() => document.querySelector('.tgw-search-results .tgw-chat-row')?.textContent.includes('@nina'));
+        const beforeContactEnter = calls.length;
+        pressSearchEnter();
+        ok(await waitFor(() => !searchInput.value && document.querySelector('.tgw-chat-header-title')?.textContent === 'Nina Novak'),
+            'Enter opens a conversation when a contact is the first result');
+        ok(calls.slice(beforeContactEnter).includes('POST /channels/direct'), 'Enter activates the contact action');
+
+        setInput(searchInput, 'Deploy');
         // While the message search is still on its way (debounce + round trip) the panel must
         // show a searching state, not a premature "Nothing found".
         await tick(60);
         ok(document.body.innerHTML.includes('Searching'), 'sidebar shows a searching state while the message search runs');
         ok(!document.body.innerHTML.includes('Nothing found'), 'no "Nothing found" flash while the search is still running');
-        await waitFor(() => document.body.innerHTML.includes('See all message results'), 3000);
-        ok(document.body.innerHTML.includes('See all message results'), 'see-all link rendered for message matches');
+        const seeAll = await waitFor(() => document.querySelector('.tgw-search-see-all'), 3000);
+        ok(!!seeAll, 'see-all link rendered for message matches');
         const searchCallsBefore = calls.length;
-        searchInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        seeAll?.click();
         await waitFor(() => !!document.querySelector('.tgw-search-panel'), 3000);
-        ok(!!document.querySelector('.tgw-search-panel'), 'Enter opens the wide search panel');
+        ok(!!document.querySelector('.tgw-search-panel'), 'the see-all link opens the wide search panel');
         await waitFor(() => calls.slice(searchCallsBefore).some((call) => call === 'POST /posts/search'), 3000);
         ok(calls.slice(searchCallsBefore).some((call) => call === 'POST /posts/search'), 'wide panel fetches all-messages results');
         await waitFor(() => !!document.querySelector('.tgw-search-hit'), 3000);
@@ -1603,30 +1614,21 @@ root.render(React.createElement(TelegramUI));
             ok(!!document.querySelector('.tgw-post-highlight'), 'clicking a hit opens the chat at the matched message');
         }
 
-        // A hit older than the first loaded page (p-old) exists only through search: clicking it
-        // must fetch it on demand so the chat lands on the message instead of just opening.
-        valueSetter.call(searchInput, 'deploy');
-        searchInput.dispatchEvent(new dom.window.Event('input', {bubbles: true}));
-        // The predicate must look for the hit row itself: the word "pipeline" also appears in
-        // the chat body once p-old is fetched into the open conversation.
-        await waitFor(() => Array.from(document.querySelectorAll('.tgw-message-hit')).some((row) => row.textContent.includes('pipeline')), 3000);
-        const oldHit = Array.from(document.querySelectorAll('.tgw-message-hit')).find((row) => row.textContent.includes('pipeline'));
-        ok(!!oldHit, 'the off-screen message shows up as a sidebar search hit');
-        if (oldHit) {
-            oldHit.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true}));
-            // The on-demand fetch itself is covered by the files-panel jump above and, with a
-            // cold cache, by the browser test. Here p-old already sits in the post cache (the
-            // files panel fetched it), so only the landing is left to check — and its flash
-            // window is 2.4s, so go straight for the highlight instead of waiting for a fetch
-            // that must not happen.
-            await waitFor(() => {
-                const row = document.querySelector('[data-post-id="p-old"]');
-                return !!row && row.classList.contains('tgw-post-highlight');
-            }, 3000);
-            const landedRow = document.querySelector('[data-post-id="p-old"]');
-            ok(!!landedRow, 'the hit message renders in the chat');
-            ok(!!landedRow && landedRow.classList.contains('tgw-post-highlight'), 'the chat lands on the hit message with the flash highlight');
-        }
+        setInput(searchInput, 'deploy');
+        await waitFor(() => document.querySelectorAll('.tgw-message-hit').length === 2, 3000);
+        setInput(searchInput, 'pipeline');
+        await waitFor(() => document.querySelector('.tgw-search-results .tgw-loading-pill'));
+        pressSearchEnter();
+        ok(searchInput.value === 'pipeline' && !document.querySelector('.tgw-search-panel'),
+            'Enter during a new search leaves the query in place');
+        const oldHit = await waitFor(() => {
+            const firstHit = document.querySelector('.tgw-message-hit');
+            return firstHit?.textContent.includes('pipeline') && firstHit;
+        }, 3000);
+        ok(!!oldHit, 'the off-screen message shows up as the first sidebar search hit');
+        pressSearchEnter();
+        ok(await waitFor(() => !searchInput.value && document.querySelector('[data-post-id="p-old"].tgw-post-highlight'), 3000),
+            'Enter opens the chat at the first matching message');
     } else {
         fail('search input missing');
     }

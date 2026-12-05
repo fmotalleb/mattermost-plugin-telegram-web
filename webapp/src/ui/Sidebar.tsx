@@ -51,51 +51,34 @@ function SearchResults({term, onContextMenu}: {term: string; onContextMenu: (eve
     const {actions, timeFormat} = useTg();
     const chats = useSelector((state) => searchChats(state, term));
     const contacts = useSelector((state) => searchContactCandidates(state, term, 12));
-    const [messageHits, setMessageHits] = useState<{post: MMPost; channelId: string; title: string}[]>([]);
-    // True from the first keystroke until the message search settles, so the panel reads
-    // "Searching…" while the debounce and the request are still on the way, instead of the
-    // premature "Nothing found".
-    const [searching, setSearching] = useState(true);
     const teamId = useSelector(getCurrentTeamId);
+    const query = term.trim();
+    const [messageResults, setMessageResults] = useState<{query: string; teamId: string; posts: MMPost[]} | null>(null);
+    // Only show hits for the current query, including while its request is still debouncing.
+    const currentResults = messageResults?.query === query && messageResults.teamId === teamId ? messageResults : null;
+    const messageHits = currentResults?.posts || [];
+    const searching = !!teamId && !currentResults;
 
     useEffect(() => {
-        const trimmed = term.trim();
-        // Mirror the chats/contacts results above: whatever the user typed is worth searching in
-        // the messages too. The debounce keeps keystrokes from flooding the server, and a server
-        // that rejects a too-short term just yields no message hits (the catch below).
-        if (!trimmed || !teamId) {
-            setMessageHits([]);
-            setSearching(false);
+        if (!query || !teamId) {
             return undefined;
         }
         let cancelled = false;
-        setSearching(true);
+        const publish = (posts: MMPost[]) => {
+            if (!cancelled) {
+                setMessageResults({query, teamId, posts});
+            }
+        };
         const timer = setTimeout(() => {
-            api.searchPosts(teamId, trimmed, {perPage: 20})
-                .then((data) => {
-                    if (cancelled) {
-                        return;
-                    }
-                    const posts: MMPost[] = data ? (data.order || []).map((id) => data.posts[id]).filter(Boolean) : [];
-                    setMessageHits(posts.map((post) => ({
-                        post,
-                        channelId: post.channel_id,
-                        title: '',
-                    })));
-                    setSearching(false);
-                })
-                .catch(() => {
-                    if (!cancelled) {
-                        setMessageHits([]);
-                        setSearching(false);
-                    }
-                });
+            api.searchPosts(teamId, query, {perPage: 20})
+                .then((data) => publish(data?.order?.map((id) => data.posts[id]).filter(Boolean) || []))
+                .catch(() => publish([]));
         }, 350);
         return () => {
             cancelled = true;
             clearTimeout(timer);
         };
-    }, [term, teamId]);
+    }, [query, teamId]);
 
     const chatTitle = (channelId: string) => {
         const summary = getChatSummary(getState(), channelId);
@@ -155,14 +138,14 @@ function SearchResults({term, onContextMenu}: {term: string; onContextMenu: (eve
                 <>
                     <div className="tgw-section-title">Messages</div>
                     <div className="tgw-chat-list">
-                        {messageHits.map((hit) => (
+                        {messageHits.map((post) => (
                             <button
                                 type="button"
-                                key={hit.post.id}
+                                key={post.id}
                                 className="tgw-chat-row tgw-message-hit"
-                                onClick={() => actions.openChat(hit.channelId, {postId: hit.post.id})}
+                                onClick={() => actions.openChat(post.channel_id, {postId: post.id})}
                                 onContextMenu={(event) => {
-                                    const summary = getChatSummary(getState(), hit.channelId);
+                                    const summary = getChatSummary(getState(), post.channel_id);
                                     if (summary) {
                                         onContextMenu(event, summary);
                                     } else {
@@ -172,11 +155,11 @@ function SearchResults({term, onContextMenu}: {term: string; onContextMenu: (eve
                             >
                                 <span className="tgw-chat-row-body">
                                     <span className="tgw-chat-row-top">
-                                        <span className="tgw-chat-row-title">{chatTitle(hit.channelId) || 'Conversation'}</span>
-                                        <span className="tgw-chat-row-time">{formatChatTime(hit.post.create_at, timeFormat)}</span>
+                                        <span className="tgw-chat-row-title">{chatTitle(post.channel_id) || 'Conversation'}</span>
+                                        <span className="tgw-chat-row-time">{formatChatTime(post.create_at, timeFormat)}</span>
                                     </span>
                                     <span className="tgw-chat-row-bottom">
-                                        <span className="tgw-chat-row-preview"><EmojiText text={truncate(toPlainPreview(hit.post.message), 90)}/></span>
+                                        <span className="tgw-chat-row-preview"><EmojiText text={truncate(toPlainPreview(post.message), 90)}/></span>
                                     </span>
                                 </span>
                             </button>
@@ -615,11 +598,11 @@ function SidebarContents({myId}: {myId: string}) {
                             value={ui.search}
                             onChange={(event) => actions.setUI({search: event.target.value})}
                             onKeyDown={(event) => {
-                                // Enter promotes the narrow sidebar results to the wide all-messages
-                                // panel in the main pane, like Mattermost's search.
-                                if (event.key === 'Enter' && ui.search.trim()) {
+                                if (event.key === 'Enter' && isSearching && !event.nativeEvent.isComposing) {
                                     event.preventDefault();
-                                    actions.setUI({searchOpen: true, mobilePane: 'chat'});
+                                    if (!event.repeat) {
+                                        listRef.current?.querySelector<HTMLButtonElement>('.tgw-search-results button.tgw-chat-row')?.click();
+                                    }
                                 }
                             }}
                             placeholder="Search"
