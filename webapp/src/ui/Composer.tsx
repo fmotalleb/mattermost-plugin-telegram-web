@@ -570,7 +570,7 @@ export function Composer({quick = false, channel, replyTo, editing, rootId, onCa
                         textareaRef.current?.focus({preventScroll: true});
                     }}><IconClose size={16}/></button>
                 </div>
-                {message.trim() ? <div className="tgw-msg-out"><div className="tgw-bubble"><MessageBody message={message} className="tgw-message-text"/></div></div> : <div className="tgw-composer-preview-empty">Write a message to preview its formatting.</div>}
+                {message.trim() ? <div className="tgw-msg-out"><div className="tgw-bubble" tabIndex={-1}><MessageBody message={message} className="tgw-message-text"/></div></div> : <div className="tgw-composer-preview-empty">Write a message to preview its formatting.</div>}
             </div>}
 
             {recording ? (

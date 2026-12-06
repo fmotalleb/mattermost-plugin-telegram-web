@@ -138,7 +138,7 @@ export function ThreadPanel({rootId, channel, onClose}: ThreadPanelProps) {
                         return (
                             <div key={post.id} className={`tgw-thread-post ${isRoot ? 'tgw-thread-root' : ''}`}>
                                 <Avatar userId={post.user_id} name={author ? displayName(author) : ''} size={36}/>
-                                <div className="tgw-thread-post-body">
+                                <div className="tgw-thread-post-body" tabIndex={-1}>
                                     <div className="tgw-thread-post-head">
                                         <span className="tgw-thread-author">{author ? displayName(author) : 'User'}</span>
                                         <button type="button" className="tgw-thread-goto" onClick={() => goToMessage(post)}>Go to message</button>

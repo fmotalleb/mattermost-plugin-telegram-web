@@ -14,6 +14,7 @@
  *   TGW_SIDEBAR_ONLY=1 npm run test:browser   (desktop and mobile sidebar layout)
  *   TGW_CHAT_DENSITY_ONLY=1 npm run test:browser   (font preferences and overlay scrollbars)
  *   TGW_MESSAGE_GESTURES_ONLY=1 npm run test:browser   (double-click reply and hover reactions)
+ *   TGW_SELECT_ALL_ONLY=1 npm run test:browser   (scoped keyboard selection)
  */
 
 const fs = require('fs');
@@ -144,7 +145,7 @@ posts.p2.metadata.files = [
     {id:'browser-pdf',name:'local-preview.pdf',extension:'pdf',mime_type:'application/pdf',size:2000},
     {id:'browser-text',name:'local-notes.txt',extension:'txt',mime_type:'text/plain',size:100},
 ];
-if (${Boolean(process.env.TGW_PREVIEW_ONLY)}) posts.p2.metadata.files.push(
+if (${Boolean(process.env.TGW_PREVIEW_ONLY || process.env.TGW_SELECT_ALL_ONLY)}) posts.p2.metadata.files.push(
     {id:'browser-markdown',name:'local-guide.md',extension:'md',mime_type:'text/markdown',size:${markdownFixture.length}},
 );
 const stockExtraIds = [];
@@ -418,6 +419,12 @@ class CDP {
         await this.send('Input.insertText', {text});
     }
 
+    async selectAll(modifiers = 2) {
+        const shortcut = {key: 'a', code: 'KeyA', modifiers, windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65};
+        await this.send('Input.dispatchKeyEvent', {type: 'keyDown', ...shortcut});
+        await this.send('Input.dispatchKeyEvent', {type: 'keyUp', ...shortcut});
+    }
+
     close() {
         try {
             this.ws.close();
@@ -613,6 +620,109 @@ class CDP {
 
         const bootErrors = await cdp.eval('window.__pageErrors');
         ok(bootErrors.length === 0, `bundle booted without page errors${bootErrors.length ? ` (${bootErrors[0]})` : ''}`);
+
+        if (process.env.TGW_SELECT_ALL_ONLY) {
+            const selectedText = () => cdp.eval('String(window.getSelection())');
+            const selectedWithin = (selector) => cdp.eval(`(() => {
+                const content = document.querySelector(${JSON.stringify(selector)});
+                const selection = window.getSelection();
+                return !selection.isCollapsed && content.contains(selection.anchorNode) && content.contains(selection.focusNode);
+            })()`);
+            const message = '[data-post-id="p3"] .tgw-message-text';
+            await cdp.clickSelector(`${message} strong`);
+            await cdp.eval(`document.addEventListener('keydown', event => {
+                if (event.ctrlKey && event.key === 'a') window.__hostSelectAll = true;
+            }, true)`);
+            await cdp.selectAll();
+            ok(await selectedWithin(message) && await selectedText() === 'Deploy is done, see https://example.com/run', 'Ctrl+A after clicking a message selects only its text');
+            ok(!await cdp.eval('window.__hostSelectAll'), 'the scoped shortcut never reaches Mattermost document listeners');
+            await cdp.eval(`(() => {
+                document.activeElement.blur();
+                const start = document.querySelector('${message} strong').firstChild;
+                const end = document.querySelector('[data-post-id="p1"] .tgw-message-text');
+                window.getSelection().setBaseAndExtent(start, 1, end, 0);
+            })()`);
+            await cdp.selectAll();
+            ok(await selectedWithin(message), 'a selection spanning messages expands to the message where it began');
+
+            const composer = '.tgw-composer textarea';
+            await cdp.clickSelector(composer);
+            await cdp.type('Composer draft');
+            await cdp.selectAll(4);
+            ok(await cdp.eval(`(() => {
+                const area = document.querySelector('${composer}');
+                return area.selectionStart === 0 && area.selectionEnd === area.value.length && area.value === 'Composer draft';
+            })()`), 'Cmd+A selects the whole composer draft');
+            ok(!await selectedWithin(message), 'selecting the draft clears the message selection');
+
+            await cdp.openComposerPreview();
+            const composerPreview = '.tgw-composer-preview .tgw-message-text';
+            await cdp.clickSelector(composerPreview);
+            await cdp.selectAll();
+            ok(await selectedWithin(composerPreview) && await selectedText() === 'Composer draft', 'Ctrl+A in the formatting preview selects the preview text');
+            await cdp.clickSelector('[aria-label="Close message preview"]');
+
+            const chatPreview = '.tgw-chat-row-preview';
+            ok(await cdp.eval(`getComputedStyle(document.querySelector('${chatPreview}')).userSelect === 'none'`), 'sidebar message snippets cannot be selected');
+
+            for (const [filename, contents, expected] of [
+                ['local-notes.txt', '.tgw-file-preview-text', 'A plain text attachment.'],
+                ['local-guide.md', '.tgw-file-preview-markdown', 'Step 100'],
+            ]) {
+                const opener = `[aria-label="Preview ${filename}"]`;
+                await cdp.waitFor(`!!document.querySelector(${JSON.stringify(opener)})`);
+                await cdp.clickSelector(opener);
+                await cdp.waitFor(`document.querySelector('${contents}')?.textContent.includes(${JSON.stringify(expected)})`);
+                await cdp.selectAll();
+                const text = await selectedText();
+                ok(await selectedWithin(contents) && text.trim().endsWith(expected), `Ctrl+A in ${filename} selects the complete document without dialog chrome`);
+                await cdp.clickSelector('.tgw-modal-header [title="Close"]');
+                await cdp.waitFor(`!document.querySelector('${contents}')`);
+            }
+
+            await cdp.eval(`(() => {
+                const reply = {...posts.p3, id: 'select-all-reply', root_id: 'p3', create_at: Date.now(), message: 'Thread body only', metadata: {}};
+                posts[reply.id] = reply;
+                window.__wsHandlers.posted({data: {post: JSON.stringify(reply)}});
+            })()`);
+            const threadLink = '[data-post-id="p3"] .tgw-thread-link';
+            await cdp.waitFor(`!!document.querySelector('${threadLink}')`);
+            await cdp.clickSelector(threadLink);
+            const threadReply = '.tgw-thread-post:not(.tgw-thread-root) .tgw-message-text';
+            await cdp.waitFor(`document.querySelector('${threadReply}')?.textContent === 'Thread body only'`);
+            await cdp.clickSelector(threadReply);
+            await cdp.selectAll();
+            ok(await selectedWithin(threadReply) && await selectedText() === 'Thread body only', 'Ctrl+A in a thread selects only the clicked reply');
+            await cdp.clickSelector('.tgw-thread-panel [title="Close"]');
+
+            await cdp.eval(`document.querySelector('.tgw-chat-row-active').dispatchEvent(new MouseEvent('auxclick', {button: 1, bubbles: true, cancelable: true}))`);
+            const quickMessage = `.tgw-quick-dialog ${message}`;
+            await cdp.waitFor(`!!document.querySelector('${quickMessage} strong')`);
+            await cdp.clickSelector(`${quickMessage} strong`);
+            await cdp.selectAll();
+            ok(await selectedWithin(quickMessage), 'Ctrl+A scopes Quick Chat selection to the clicked message');
+            await cdp.clickSelector('.tgw-quick-close');
+            await cdp.waitFor('!document.querySelector(".tgw-quick-dialog")');
+
+            const search = '.tgw-search input';
+            await cdp.clickSelector(search);
+            await cdp.type('deploy');
+            await cdp.selectAll();
+            ok(await cdp.eval(`(() => {
+                const input = document.querySelector('${search}');
+                return input.selectionStart === 0 && input.selectionEnd === input.value.length && input.value === 'deploy';
+            })()`), 'Ctrl+A selects only the focused search field');
+
+            await cdp.eval('document.activeElement.blur(); window.getSelection().removeAllRanges()');
+            await cdp.selectAll();
+            ok(await selectedText() === '', 'Ctrl+A with no text scope leaves the page unselected');
+
+            await cdp.eval('document.querySelector("#post_textbox").focus(); window.__hostSelectAll = false');
+            await cdp.selectAll();
+            ok(await cdp.eval('window.__hostSelectAll'), 'Mattermost receives its shortcut when focus is outside the overlay');
+            report('SCOPED SELECT ALL BROWSER TEST');
+            return;
+        }
 
         if (process.env.TGW_MESSAGE_GESTURES_ONLY) {
             const message = '[data-post-id="p3"]';
@@ -2036,8 +2146,7 @@ class CDP {
         // ------------------------------------------- 4. Ctrl+A in the search box stays in the box
         console.log('\\n== Ctrl+A in a text field ==');
         await cdp.eval('document.querySelector(".tgw-search input").focus()');
-        await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65});
-        await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 2, windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65});
+        await cdp.selectAll();
         const selectAll = await cdp.eval(`(() => {
             const input = document.querySelector('.tgw-search input');
             const selection = window.getSelection();

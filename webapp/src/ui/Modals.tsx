@@ -917,7 +917,7 @@ export function ScheduledMessagesModal({channelId}: {channelId: string}) {
             {!loading && !error && loaded && !posts.length && <div className="tgw-picker-empty">No scheduled messages in this chat</div>}
             {actionError && <div role="alert">{actionError}</div>}
             <div className="tgw-scheduled-list">
-                {posts.map((post) => <article className="tgw-scheduled-message" key={post.id}>
+                {posts.map((post) => <article className="tgw-scheduled-message" key={post.id} tabIndex={-1}>
                     <div className="tgw-scheduled-meta"><time>{sendTime(post.scheduled_at)}</time>
                         <span className={post.error_code ? 'tgw-scheduled-failed' : ''}>{post.error_code ? 'Failed to send' : post.scheduled_at <= Date.now() ? 'Waiting to send' : 'Scheduled'}</span></div>
                     {post.priority?.priority === 'urgent' && <div className="tgw-msg-priority">Urgent</div>}
@@ -943,7 +943,7 @@ export function FilePreviewModal({file}: {file: MMFileInfo}) {
     const [error, setError] = useState('');
     const [attempt, setAttempt] = useState(0);
     const [fullScreen, setFullScreen] = useState(false);
-    const markdown = useMemo(() => kind === 'markdown' && text ? <div className="tgw-file-preview-markdown" tabIndex={0} role="region" aria-label="Markdown document">
+    const markdown = useMemo(() => kind === 'markdown' && text ? <div className="tgw-file-preview-markdown" tabIndex={0} role="region" aria-label="Markdown document" data-tgw-file-contents="">
         <MessageBody message={text} className="tgw-message-text"/>
     </div> : null, [kind, text]);
     useEffect(() => {
@@ -972,7 +972,7 @@ export function FilePreviewModal({file}: {file: MMFileInfo}) {
             {kind === 'pdf' ? <PDFPreview file={file}/>
                 : error ? <div role="alert">{error} <button type="button" className="tgw-button" onClick={() => setAttempt(attempt + 1)}>Retry</button></div>
                     : text === undefined ? <div role="status">Loading file…</div>
-                        : markdown || <pre className="tgw-file-preview-text" tabIndex={0}>{text || 'This file is empty.'}</pre>}
+                        : markdown || <pre className="tgw-file-preview-text" tabIndex={0} data-tgw-file-contents={text ? '' : undefined}>{text || 'This file is empty.'}</pre>}
         </div>
     </ModalShell>;
 }

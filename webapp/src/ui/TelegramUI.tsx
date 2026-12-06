@@ -24,6 +24,7 @@ import {Sidebar} from './Sidebar';
 import {TgContext} from './context';
 import type {TgActions, TgUIState} from './context';
 import {Avatar} from './primitives';
+import {bindScopedSelectAll} from './select-all';
 
 const QuickChat = deferred(() => import(/* webpackChunkName: "quickchat" */ './QuickChat').then((module) => module.QuickChat), 'quick chat');
 const InfoPanel = deferred(() => import(/* webpackChunkName: "infopanel" */ './InfoPanel').then((module) => module.InfoPanel), 'chat information');
@@ -91,25 +92,12 @@ export function TelegramUI() {
     const [contextMenu, setContextMenu] = useState<{x: number; y: number; items: MenuEntry[]} | null>(null);
     const [reactionPicker, setReactionPicker] = useState<{post: MMPost; x: number; y: number; autoFocus: boolean} | null>(null);
     const toastId = useRef(0);
+    const overlayRef = useRef<HTMLDivElement>(null);
 
-    // Ctrl/Cmd+A inside a text field belongs to that field alone. Captured on the document so
-    // nothing further down the chain (the host app's handlers, this overlay's own) can widen
-    // the selection to the whole page — when the focused field cannot hold a selection,
-    // Chromium falls through and selects everything around it, usernames included.
     useEffect(() => {
-        const onSelectAllKey = (event: KeyboardEvent) => {
-            if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'a') {
-                return;
-            }
-            const target = event.target as HTMLElement | null;
-            const editable = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-            if (editable) {
-                event.stopPropagation();
-            }
-        };
-        document.addEventListener('keydown', onSelectAllKey, true);
-        return () => document.removeEventListener('keydown', onSelectAllKey, true);
-    }, []);
+        if (overlayRef.current) return bindScopedSelectAll(overlayRef.current);
+        return undefined;
+    }, [settings.mode]);
 
     const me = useSelector((state) => state.entities?.users?.profiles?.[state.entities?.users?.currentUserId]);
     const userId = useSelector(getMyId);
@@ -430,7 +418,7 @@ export function TelegramUI() {
     return (
         <TgContext.Provider value={value}>
             {createPortal(
-                <div className={`tgw-root tgw-theme-${settings.theme} tgw-accent-${settings.accent} tgw-wallpaper-${settings.wallpaper} ${settings.appleEmoji ? 'tgw-use-apple-emoji' : ''} ${settings.compactMode ? 'tgw-compact' : ''} ${settings.glassyMode ? 'tgw-glassy' : ''} ${settings.animations ? '' : 'tgw-no-animations'}`}
+                <div ref={overlayRef} className={`tgw-root tgw-theme-${settings.theme} tgw-accent-${settings.accent} tgw-wallpaper-${settings.wallpaper} ${settings.appleEmoji ? 'tgw-use-apple-emoji' : ''} ${settings.compactMode ? 'tgw-compact' : ''} ${settings.glassyMode ? 'tgw-glassy' : ''} ${settings.animations ? '' : 'tgw-no-animations'}`}
                     style={{'--tgw-chat-list-font-size': settings.chatListFontSize + 'px', '--tgw-message-font-size': settings.messageFontSize + 'px'} as React.CSSProperties}>
                     <div className={`tgw-shell ${isMobile ? 'tgw-shell-mobile' : ''} ${isMobile && ui.mobilePane === 'chat' ? 'tgw-shell-chat-open' : ''}`}>
                         <Sidebar/>

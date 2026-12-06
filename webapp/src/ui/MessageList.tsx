@@ -521,7 +521,7 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
 
     if (isSystem) {
         return (
-            <div className="tgw-system-post" data-post-id={post.id}>
+            <div className="tgw-system-post" data-post-id={post.id} tabIndex={-1}>
                 <SystemMessage post={post}/>
             </div>
         );
@@ -547,7 +547,7 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
                     </Avatar>
                 )}
             </div>
-            <div className={`tgw-bubble ${meta.showAvatar ? '' : 'tgw-bubble-grouped'}`}>
+            <div className={`tgw-bubble ${meta.showAvatar ? '' : 'tgw-bubble-grouped'}`} tabIndex={-1}>
                 {post.metadata?.priority?.priority === 'urgent' && <div className="tgw-msg-priority">Urgent</div>}
                 {post.props?.tgw_forwarded_from && (
                     <div className="tgw-msg-forwarded">Forwarded from {post.props.tgw_forwarded_name || 'another chat'}</div>

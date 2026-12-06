@@ -373,17 +373,18 @@
     font-family: inherit;
 }
 
-/* Text entry must always be able to hold its own selection. An editable control whose
-   computed user-select is "none" (inherited from some chrome around it, ours or the host
-   app's) cannot: Chromium then falls through on Ctrl+A and selects the whole page — the
-   usernames around the search box included. Force text selection back on, for every field
-   the overlay renders, and Ctrl+A stays inside the field it was pressed in. */
+/* Keep text selectable even when Mattermost applies user-select: none to surrounding chrome. */
 .tgw-root input,
 .tgw-root textarea,
-.tgw-root [contenteditable='true'],
-.tgw-root [contenteditable=''] {
+.tgw-root [contenteditable]:not([contenteditable='false']),
+.tgw-root :is(.tgw-message-text, .tgw-post-attachment, .tgw-scheduled-message-text, .tgw-system-post) {
     user-select: text;
     -webkit-user-select: text;
+}
+
+.tgw-root :is(.tgw-chat-row-preview, .tgw-unread-peek, .tgw-search-hit-text, .tgw-inchat-search-hit-text, .tgw-msg-reply-preview, .tgw-reply-bar-body) {
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .tgw-search-icon {
