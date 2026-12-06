@@ -316,10 +316,6 @@ export function ChatView({quick = false}: {quick?: boolean}) {
         toggleEmoji(post, reaction.emoji_name);
     }, [toggleEmoji]);
 
-    const addReaction = (post: MMPost, emojiName: string) => {
-        toggleEmoji(post, emojiName);
-    };
-
     const openHeaderMenu = () => {
         if (!summary || !channel) {
             return;
@@ -563,13 +559,6 @@ export function ChatView({quick = false}: {quick?: boolean}) {
                             x: event.clientX,
                             y: event.clientY,
                         });
-                    }}
-                    onReact={(post, emojiName, coords) => {
-                        if (!emojiName) {
-                            actions.openReactionPicker(post, coords?.x || window.innerWidth / 2, coords?.y || window.innerHeight / 2);
-                            return;
-                        }
-                        addReaction(post, emojiName);
                     }}
                     onToggleReaction={toggleReaction}
                     onOpenThread={(post) => actions.setUI({threadRootId: post.root_id || post.id})}

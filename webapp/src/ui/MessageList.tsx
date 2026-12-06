@@ -35,6 +35,7 @@ import {SystemMessage} from './SystemMessage';
 import {Avatar, IconArrowDown, IconCheck, IconCheckDouble, IconClock, IconDownload, IconEmoji, IconEye, IconMore, IconPause, IconPlay, IconReply, IconWarning} from './primitives';
 
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
+const REACTION_HOVER_MS = 500;
 
 /** How often an open channel/group chat re-polls the view tallies (direct chats gate their own). */
 const GROUP_REFRESH_MS = 5000;
@@ -48,7 +49,6 @@ export interface MessageListProps {
     hasMoreOlder: boolean;
     highlightedPostId?: string | null;
     onContextMenu: (event: React.MouseEvent, post: MMPost) => void;
-    onReact: (post: MMPost, emojiName: string, coords?: {x: number; y: number}) => void;
     onToggleReaction: (post: MMPost, reaction: MMReaction) => void;
     onOpenThread: (post: MMPost) => void;
 }
@@ -61,7 +61,7 @@ interface RowMeta {
 }
 
 export function MessageList(props: MessageListProps) {
-    const {channel, posts, loading, loadingOlder, hasMoreOlder, highlightedPostId, onContextMenu, onReact, onToggleReaction, onOpenThread, quick = false} = props;
+    const {channel, posts, loading, loadingOlder, hasMoreOlder, highlightedPostId, onContextMenu, onToggleReaction, onOpenThread, quick = false} = props;
     const {ui, actions, timeFormat, settings, me} = useTg();
     const myId = me?.id || '';
     const listRef = useRef<HTMLDivElement>(null);
@@ -340,7 +340,6 @@ export function MessageList(props: MessageListProps) {
                             isGroup={isGroup}
                             channel={channel}
                             onContextMenu={onContextMenu}
-                            onReact={onReact}
                             onToggleReaction={onToggleReaction}
                             onOpenThread={onOpenThread}
                             highlighted={highlightedPostId === post.id}
@@ -394,12 +393,11 @@ interface MessageRowProps {
     channel: MMChannel;
     highlighted?: boolean;
     onContextMenu: (event: React.MouseEvent, post: MMPost) => void;
-    onReact: (post: MMPost, emojiName: string, coords?: {x: number; y: number}) => void;
     onToggleReaction: (post: MMPost, reaction: MMReaction) => void;
     onOpenThread: (post: MMPost) => void;
 }
 
-function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, onContextMenu, onReact, onToggleReaction, onOpenThread}: MessageRowProps) {
+function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, onContextMenu, onToggleReaction, onOpenThread}: MessageRowProps) {
     const {timeFormat, actions, me, settings} = useTg();
     // Compact mode narrows .tgw-msg-avatar to 28px; rendering the regular 40px avatar there
     // overflows the slot and lets the bubble paint over the face.
@@ -420,6 +418,7 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
     // receipt (Telegram counts "somebody else looked at it", not "I am looking at it").
     const otherViewCount = getOtherViewCount(views);
     const rowRef = useRef<HTMLDivElement | null>(null);
+    const reactionHoverTimer = useRef<number | undefined>(undefined);
     const viewersWrapRef = useRef<HTMLSpanElement | null>(null);
     const [showViewers, setShowViewers] = useState(false);
     const [viewers, setViewers] = useState<Array<{user: MMUser; viewedAt: number}>>([]);
@@ -427,6 +426,14 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
     const [viewerSearch, setViewerSearch] = useState('');
     const [viewersPlacement, setViewersPlacement] = useState<'above' | 'below'>('above');
     const [viewersMaxHeight, setViewersMaxHeight] = useState(360);
+
+    const cancelReactionHover = useCallback(() => window.clearTimeout(reactionHoverTimer.current), []);
+    useEffect(() => cancelReactionHover, [cancelReactionHover]);
+
+    const openReactionPicker = (button: HTMLButtonElement, autoFocus: boolean) => {
+        const bounds = button.getBoundingClientRect();
+        actions.openReactionPicker(post, bounds.left + bounds.width / 2, bounds.top + bounds.height / 2, autoFocus);
+    };
 
     const positionViewers = useCallback(() => {
         const element = viewersWrapRef.current;
@@ -528,6 +535,11 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
             className={`tgw-msg-row ${meta.isOutgoing ? 'tgw-msg-out' : 'tgw-msg-in'} ${highlighted ? 'tgw-post-highlight' : ''}`}
             data-post-id={post.id}
             onContextMenu={(event) => onContextMenu(event, post)}
+            onDoubleClick={quick ? undefined : (event) => {
+                if (event.target instanceof Element && !event.target.closest('a[href], button, input, label, select, summary, textarea, [role="button"], [role="dialog"], code, pre, .tgw-voice-wave')) {
+                    actions.startReply(post);
+                }
+            }}
         >
             <div className="tgw-msg-avatar">
                 {meta.showAvatar && !meta.isOutgoing && (
@@ -661,7 +673,21 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
             </div>
 
             <div className="tgw-msg-toolbar" hidden={quick}>
-                <button type="button" title="Add reaction" onClick={(event) => onReact(post, '', {x: event.clientX, y: event.clientY})}>
+                <button
+                    type="button"
+                    title="Add reaction"
+                    onPointerEnter={(event) => {
+                        if (event.pointerType === 'touch') return;
+                        const button = event.currentTarget;
+                        reactionHoverTimer.current = window.setTimeout(() => openReactionPicker(button, false), REACTION_HOVER_MS);
+                    }}
+                    onPointerLeave={cancelReactionHover}
+                    onPointerDown={cancelReactionHover}
+                    onClick={(event) => {
+                        cancelReactionHover();
+                        openReactionPicker(event.currentTarget, true);
+                    }}
+                >
                     <IconEmoji size={18}/>
                 </button>
                 <button type="button" title="Reply" onClick={() => actions.startReply(post)}>

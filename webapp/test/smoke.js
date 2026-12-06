@@ -664,12 +664,13 @@ root.render(React.createElement(TelegramUI));
         ok(searchEmoji('space_invader').some((entry) => entry.name === 'space_invader'), 'picker search reaches emoji outside the curated categories');
         ok(searchEmoji('technologist').some((entry) => entry.name === 'technologist'), 'picker search finds :technologist:');
         const p2row = Array.from(document.querySelectorAll('.tgw-msg-out')).find((row) => row.getAttribute('data-post-id') === 'p2');
-        const p2Reply = p2row?.querySelector('.tgw-msg-toolbar button[title="Reply"]');
-        if (p2Reply) {
-            p2Reply.dispatchEvent(new dom.window.MouseEvent('click', {bubbles: true}));
-            await tick(60);
+        const message = p2row?.querySelector('.tgw-message-text');
+        ok(!!message, 'the reply target is rendered');
+        if (message) {
+            message.dispatchEvent(new dom.window.MouseEvent('dblclick', {bubbles: true}));
+            await waitFor(() => document.querySelector('.tgw-reply-bar-text'));
             const preview = document.querySelector('.tgw-reply-bar-text')?.textContent || '';
-            ok(preview.includes('😄'), `reply preview shows the unicode emoji (${preview})`);
+            ok(preview.includes('😄'), `double-click opens the reply preview with the unicode emoji (${preview})`);
             // Cancel the reply again.
             document.querySelector('.tgw-composer textarea')?.dispatchEvent(new dom.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
             await tick(30);

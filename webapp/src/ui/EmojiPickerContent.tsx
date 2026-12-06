@@ -1,7 +1,7 @@
 import {Emoji} from './Emoji';
 // Emoji picker (unicode set + the instance's custom emoji).
 
-import React, {useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {api} from '../mm/api';
 import {emojiChar, EMOJI_CATEGORIES, searchEmoji} from '../mm/emoji';
 import {getCustomEmoji} from '../mm/selectors';
@@ -23,19 +23,25 @@ function readRecent(): string[] {
 export interface EmojiPickerProps {
     onPick: (emojiName: string, char?: string) => void;
     onClose: () => void;
+    autoFocus?: boolean;
 }
 
-export function EmojiPicker({onPick, onClose}: EmojiPickerProps) {
+export function EmojiPicker({onPick, onClose, autoFocus = true}: EmojiPickerProps) {
     const {ui} = useTg();
     const [term, setTerm] = useState('');
     const [recent, setRecent] = useState<string[]>(readRecent);
     const customEmoji = useSelector(getCustomEmoji);
     const [activeCategory, setActiveCategory] = useState(EMOJI_CATEGORIES[0].id);
     const bodyRef = useRef<HTMLDivElement>(null);
+    const searchRef = useRef<HTMLInputElement>(null);
     const isDark = ui.selectedChannelId ? undefined : undefined;
 
     const customList = useMemo(() => Object.values(customEmoji || {}) as MMCustomEmoji[], [customEmoji]);
     const results = useMemo(() => searchEmoji(term), [term]);
+
+    useEffect(() => {
+        if (autoFocus) searchRef.current?.focus();
+    }, [autoFocus]);
 
     const pick = (name: string, char?: string) => {
         const next = [name, ...recent.filter((entry) => entry !== name)].slice(0, 24);
@@ -53,10 +59,12 @@ export function EmojiPicker({onPick, onClose}: EmojiPickerProps) {
     };
 
     return (
-        <div className="tgw-emoji-picker" onMouseDown={(event) => event.preventDefault()}>
+        <div className="tgw-emoji-picker" onMouseDown={(event) => {
+            if (event.target !== searchRef.current) event.preventDefault();
+        }}>
             <div className="tgw-emoji-header">
                 <input
-                    autoFocus
+                    ref={searchRef}
                     value={term}
                     onChange={(event) => setTerm(event.target.value)}
                     placeholder="Search emoji"

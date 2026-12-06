@@ -13,6 +13,7 @@
  *   TGW_THREAD_TIMES_ONLY=1 npm run test:browser   (thread timestamps and narrow layout)
  *   TGW_SIDEBAR_ONLY=1 npm run test:browser   (desktop and mobile sidebar layout)
  *   TGW_CHAT_DENSITY_ONLY=1 npm run test:browser   (font preferences and overlay scrollbars)
+ *   TGW_MESSAGE_GESTURES_ONLY=1 npm run test:browser   (double-click reply and hover reactions)
  */
 
 const fs = require('fs');
@@ -612,6 +613,53 @@ class CDP {
 
         const bootErrors = await cdp.eval('window.__pageErrors');
         ok(bootErrors.length === 0, `bundle booted without page errors${bootErrors.length ? ` (${bootErrors[0]})` : ''}`);
+
+        if (process.env.TGW_MESSAGE_GESTURES_ONLY) {
+            const message = '[data-post-id="p3"]';
+            const point = async (selector) => {
+                const query = `document.querySelector(${JSON.stringify(selector)})`;
+                await cdp.waitFor(`!!${query}`);
+                return cdp.eval(`(() => {
+                    const node = ${query};
+                    node.scrollIntoView({block: 'center'});
+                    const bounds = node.getBoundingClientRect();
+                    return {x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2};
+                })()`);
+            };
+            const body = await point(`${message} .tgw-message-text strong`);
+            await cdp.click(body.x, body.y);
+            for (const type of ['mousePressed', 'mouseReleased']) {
+                await cdp.send('Input.dispatchMouseEvent', {type, button: 'left', clickCount: 2, ...body});
+            }
+            await cdp.waitFor('document.querySelector(".tgw-reply-bar-text")?.textContent.includes("Deploy")');
+            ok(await cdp.eval('document.activeElement.matches(".tgw-composer textarea")'), 'double-click targets the message for reply and focuses the composer');
+
+            const reactionButton = `${message} [title="Add reaction"]`;
+            const picker = '.tgw-floating-picker .tgw-emoji-picker';
+            const pickerShell = '!!document.querySelector(".tgw-floating-picker")';
+            const move = (coords) => cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...coords});
+            await move(await point(reactionButton));
+            await sleep(200);
+            ok(!(await cdp.eval(pickerShell)), 'the reaction picker stays closed before the hover delay');
+            await move({x: 5, y: 5});
+            await sleep(500);
+            ok(!(await cdp.eval(pickerShell)), 'leaving the button cancels the pending picker');
+
+            await move(await point(reactionButton));
+            await cdp.waitFor(`!!document.querySelector('${picker}')`);
+            ok(await cdp.eval('document.activeElement.matches(".tgw-composer textarea")'), 'hover opens the reaction picker without moving focus');
+            await cdp.clickSelector(`${picker} input`);
+            await cdp.type('thumbsup');
+            await cdp.clickSelector(`${picker} button[title=":thumbsup:"]`);
+            await cdp.waitFor('window.__payloads.some(({path, body}) => path === "/reactions" && body.post_id === "p3" && body.emoji_name === "thumbsup")');
+            ok(!(await cdp.eval(pickerShell)), 'choosing an emoji reacts to the hovered message and closes the picker');
+
+            await cdp.clickSelector(reactionButton);
+            await cdp.waitFor(`document.activeElement.matches('${picker} input')`);
+            ok(true, 'clicking the reaction button still opens and focuses the picker');
+            report('MESSAGE GESTURES BROWSER TEST');
+            return;
+        }
 
         if (process.env.TGW_CHAT_DENSITY_ONLY) {
             const heights = await cdp.eval(`(() => {

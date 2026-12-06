@@ -89,7 +89,7 @@ export function TelegramUI() {
     const chatClosed = useRef(false);
     const [toasts, setToasts] = useState<Toast[]>([]);
     const [contextMenu, setContextMenu] = useState<{x: number; y: number; items: MenuEntry[]} | null>(null);
-    const [reactionPicker, setReactionPicker] = useState<{post: MMPost; x: number; y: number} | null>(null);
+    const [reactionPicker, setReactionPicker] = useState<{post: MMPost; x: number; y: number; autoFocus: boolean} | null>(null);
     const toastId = useRef(0);
 
     // Ctrl/Cmd+A inside a text field belongs to that field alone. Captured on the document so
@@ -312,7 +312,7 @@ export function TelegramUI() {
                         },
                     },
                 }),
-                react: (post) => setReactionPicker({post, x: target.x, y: target.y}),
+                react: (post) => setReactionPicker({post, x: target.x, y: target.y, autoFocus: true}),
                 quickReact: (post, emojiName) => {
                     const current = getState();
                     const myUserId = current.entities?.users?.currentUserId || '';
@@ -359,7 +359,7 @@ export function TelegramUI() {
             }, target.url);
             setContextMenu({x: target.x, y: target.y, items: menuItems});
         },
-        openReactionPicker: (post, x, y) => setReactionPicker({post, x, y}),
+        openReactionPicker: (post, x, y, autoFocus) => setReactionPicker({post, x, y, autoFocus}),
         setTab: (tabId) => setUI({activeTabId: tabId, search: '', searchOpen: false}),
         refreshChats: () => setUI({}),
         disableUI: () => {
@@ -471,6 +471,7 @@ export function TelegramUI() {
                             }}
                         >
                             <EmojiPicker
+                                autoFocus={reactionPicker.autoFocus}
                                 onClose={() => setReactionPicker(null)}
                                 onPick={(name) => {
                                     const myId = getState().entities?.users?.currentUserId;
