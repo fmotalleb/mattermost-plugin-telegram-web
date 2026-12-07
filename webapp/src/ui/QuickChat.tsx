@@ -83,7 +83,7 @@ export function QuickChat({channelId}: {channelId: string}) {
         channel,
         isMobile: false,
         ui: {...parent.ui, selectedChannelId: channelId, replyTo: null, editing: null, highlightedPostId: null, threadRootId: null},
-        actions: {...parent.actions, startReply: () => undefined, startEditing: () => undefined, openContextMenu: () => undefined, openReactionPicker: () => undefined, openUserChat: () => undefined},
+        actions: {...parent.actions, startReply: () => undefined, startEditing: () => undefined, openContextMenu: () => undefined, openReactionPicker: () => undefined, openReactionStrip: () => undefined, openUserChat: () => undefined},
     };
     return createPortal(
         <div className="tgw-quick-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && event.button === 0) close(); }}>

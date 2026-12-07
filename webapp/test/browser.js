@@ -744,29 +744,70 @@ class CDP {
             await cdp.waitFor('document.querySelector(".tgw-reply-bar-text")?.textContent.includes("Deploy")');
             ok(await cdp.eval('document.activeElement.matches(".tgw-composer textarea")'), 'double-click targets the message for reply and focuses the composer');
 
+            for (const name of ['+1', 'muscle']) {
+                const {x, y} = await point(`${message} .tgw-message-text strong`);
+                await cdp.click(x, y, 'right');
+                const quickReaction = `.tgw-menu-emoji[aria-label="React with ${name}"]`;
+                await cdp.waitFor(`!!document.querySelector('${quickReaction}')`);
+                await cdp.clickSelector(quickReaction);
+                await cdp.waitFor(`JSON.parse(localStorage.getItem('tgw.recent.emoji') || '[]')[0] === '${name}'`);
+            }
+            await cdp.eval('document.querySelector(".tgw-composer textarea").focus()');
             const reactionButton = `${message} [title="Add reaction"]`;
             const picker = '.tgw-floating-picker .tgw-emoji-picker';
-            const pickerShell = '!!document.querySelector(".tgw-floating-picker")';
+            const strip = '.tgw-reaction-strip';
+            const stripOpen = `!!document.querySelector('${strip}')`;
             const move = (coords) => cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...coords});
             await move(await point(reactionButton));
             await sleep(200);
-            ok(!(await cdp.eval(pickerShell)), 'the reaction picker stays closed before the hover delay');
+            ok(!(await cdp.eval(stripOpen)), 'the strip stays closed before the hover delay');
             await move({x: 5, y: 5});
             await sleep(500);
-            ok(!(await cdp.eval(pickerShell)), 'leaving the button cancels the pending picker');
+            ok(!(await cdp.eval(stripOpen)), 'leaving the button cancels the pending strip');
 
             await move(await point(reactionButton));
-            await cdp.waitFor(`!!document.querySelector('${picker}')`);
-            ok(await cdp.eval('document.activeElement.matches(".tgw-composer textarea")'), 'hover opens the reaction picker without moving focus');
-            await cdp.clickSelector(`${picker} input`);
-            await cdp.type('thumbsup');
-            await cdp.clickSelector(`${picker} button[title=":thumbsup:"]`);
-            await cdp.waitFor('window.__payloads.some(({path, body}) => path === "/reactions" && body.post_id === "p3" && body.emoji_name === "thumbsup")');
-            ok(!(await cdp.eval(pickerShell)), 'choosing an emoji reacts to the hovered message and closes the picker');
+            await cdp.waitFor(stripOpen);
+            ok(await cdp.eval('document.activeElement.matches(".tgw-composer textarea")'), 'hover opens the strip without moving focus');
+            ok(await cdp.eval(`(() => {
+                const strip = document.querySelector('${strip}');
+                const [first, second] = strip.querySelectorAll('button');
+                const trigger = document.querySelector('${reactionButton}').getBoundingClientRect();
+                const bounds = strip.getBoundingClientRect();
+                const anchored = Math.min(Math.abs(bounds.bottom - trigger.top), Math.abs(bounds.top - trigger.bottom)) <= 2;
+                return strip.scrollHeight > strip.clientHeight && strip.clientHeight > strip.clientWidth &&
+                    anchored && first.title === ':muscle:' && second.title === ':+1:' && first.getAttribute('aria-pressed') === 'true';
+            })()`), 'the vertical strip shows the newest context-menu reactions first');
 
+            const scrollPoint = await point(strip);
+            await move(scrollPoint);
+            await cdp.send('Input.dispatchMouseEvent', {type: 'mouseWheel', ...scrollPoint, deltaX: 0, deltaY: 180});
+            await cdp.waitFor(`document.querySelector('${strip}')?.scrollTop >= 140`);
+            const choice = await cdp.eval(`(() => {
+                const strip = document.querySelector('${strip}');
+                const viewport = strip.getBoundingClientRect();
+                return Array.from(strip.querySelectorAll('button')).find((button) => {
+                    const bounds = button.getBoundingClientRect();
+                    return bounds.top > viewport.top && bounds.bottom < viewport.bottom;
+                }).title;
+            })()`);
+            ok(![':muscle:', ':+1:'].includes(choice), 'the wheel reveals more reactions past the recents');
+            await cdp.clickSelector(`${strip} button[title="${choice}"]`);
+            const chosenName = choice.slice(1, -1);
+            await cdp.waitFor(`window.__payloads.some(({path, body}) => path === '/reactions' && body.post_id === 'p3' && body.emoji_name === ${JSON.stringify(chosenName)})`);
+            ok(!(await cdp.eval(stripOpen)), 'choosing a scrolled emoji reacts to the hovered message and closes the strip');
+
+            await move(await point(reactionButton));
+            await cdp.waitFor(stripOpen);
+            await move({x: 5, y: 5});
+            await cdp.waitFor(`!${stripOpen}`);
+            ok(true, 'the open strip closes when the pointer moves away');
+
+            await move(await point(reactionButton));
+            await cdp.waitFor(stripOpen);
             await cdp.clickSelector(reactionButton);
             await cdp.waitFor(`document.activeElement.matches('${picker} input')`);
-            ok(true, 'clicking the reaction button still opens and focuses the picker');
+            ok(await cdp.eval(`Array.from(document.querySelectorAll('${picker} [data-category="recent"] button')).slice(0, 3).map(({title}) => title).join(',') === ${JSON.stringify(`${choice},:muscle:,:+1:`)}`),
+                'the full picker opens focused and shares the recent reactions from both menus');
             report('MESSAGE GESTURES BROWSER TEST');
             return;
         }

@@ -1,52 +1,32 @@
 import {Emoji} from './Emoji';
 // Emoji picker (unicode set + the instance's custom emoji).
 
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
 import {api} from '../mm/api';
 import {emojiChar, EMOJI_CATEGORIES, searchEmoji} from '../mm/emoji';
+import {readRecentEmoji, rememberEmoji} from '../mm/recent-emoji';
 import {getCustomEmoji} from '../mm/selectors';
-import {readLocal, useSelector, writeLocal} from '../mm/store';
+import {useSelector} from '../mm/store';
 import type {MMCustomEmoji} from '../mm/types';
-import {useTg} from './context';
-
-const RECENT_KEY = 'tgw.recent.emoji';
-
-function readRecent(): string[] {
-    try {
-        const parsed = JSON.parse(readLocal(RECENT_KEY, '[]'));
-        return Array.isArray(parsed) ? parsed : [];
-    } catch (err) {
-        return [];
-    }
-}
 
 export interface EmojiPickerProps {
     onPick: (emojiName: string, char?: string) => void;
     onClose: () => void;
-    autoFocus?: boolean;
 }
 
-export function EmojiPicker({onPick, onClose, autoFocus = true}: EmojiPickerProps) {
-    const {ui} = useTg();
+export function EmojiPicker({onPick, onClose}: EmojiPickerProps) {
     const [term, setTerm] = useState('');
-    const [recent, setRecent] = useState<string[]>(readRecent);
+    const [recent, setRecent] = useState(readRecentEmoji);
     const customEmoji = useSelector(getCustomEmoji);
     const [activeCategory, setActiveCategory] = useState(EMOJI_CATEGORIES[0].id);
     const bodyRef = useRef<HTMLDivElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
-    const isDark = ui.selectedChannelId ? undefined : undefined;
 
     const customList = useMemo(() => Object.values(customEmoji || {}) as MMCustomEmoji[], [customEmoji]);
     const results = useMemo(() => searchEmoji(term), [term]);
 
-    useEffect(() => {
-        if (autoFocus) searchRef.current?.focus();
-    }, [autoFocus]);
-
     const pick = (name: string, char?: string) => {
-        const next = [name, ...recent.filter((entry) => entry !== name)].slice(0, 24);
-        setRecent(next);
-        writeLocal(RECENT_KEY, JSON.stringify(next));
+        setRecent(rememberEmoji(name));
         onPick(name, char);
     };
 
@@ -64,6 +44,7 @@ export function EmojiPicker({onPick, onClose, autoFocus = true}: EmojiPickerProp
         }}>
             <div className="tgw-emoji-header">
                 <input
+                    autoFocus
                     ref={searchRef}
                     value={term}
                     onChange={(event) => setTerm(event.target.value)}
@@ -163,8 +144,6 @@ export function EmojiPicker({onPick, onClose, autoFocus = true}: EmojiPickerProp
                     </div>
                 </>
             )}
-            {/* eslint-disable-next-line @typescript-eslint/no-unused-vars */}
-            <span style={{display: 'none'}}>{String(isDark)}</span>
         </div>
     );
 }

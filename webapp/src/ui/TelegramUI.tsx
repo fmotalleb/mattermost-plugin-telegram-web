@@ -7,6 +7,7 @@ import {getFolderConfig, refreshFolders, startFolders, subscribeFolders} from '.
 import {api} from '../mm/api';
 import {canSaveFileAs, saveFileAs} from '../mm/file-download';
 import {getBlock, getReactions, loadChannel, receivePost, receiveReaction} from '../mm/posts';
+import {rememberEmoji} from '../mm/recent-emoji';
 import {getAllChats, getChatSummary, getMyId, getSiteURL, getTabs, getTimeFormat} from '../mm/selectors';
 import {getState, readLocal, useSelector, writeLocal} from '../mm/store';
 import {getSettings, subscribeSettings} from '../mm/settings';
@@ -20,6 +21,7 @@ import {invalidateTodos} from '../mm/todos';
 import {Menu} from './menu';
 import type {MenuEntry, MenuItem} from './menu';
 import {ReactionEmoji, filesOfPost} from './MessageList';
+import {ReactionStrip} from './ReactionStrip';
 import {Sidebar} from './Sidebar';
 import {TgContext} from './context';
 import type {TgActions, TgUIState} from './context';
@@ -41,6 +43,8 @@ interface Toast {
     message: string;
     kind: 'info' | 'error' | 'success';
 }
+
+type ReactionPickerTarget = {post: MMPost} & ({anchor: HTMLButtonElement} | {x: number; y: number});
 
 const INITIAL_UI: TgUIState = {
     selectedChannelId: '',
@@ -90,7 +94,8 @@ export function TelegramUI() {
     const chatClosed = useRef(false);
     const [toasts, setToasts] = useState<Toast[]>([]);
     const [contextMenu, setContextMenu] = useState<{x: number; y: number; items: MenuEntry[]} | null>(null);
-    const [reactionPicker, setReactionPicker] = useState<{post: MMPost; x: number; y: number; autoFocus: boolean} | null>(null);
+    const [reactionPicker, setReactionPicker] = useState<ReactionPickerTarget | null>(null);
+    const closeReactionPicker = useCallback(() => setReactionPicker(null), []);
     const toastId = useRef(0);
     const overlayRef = useRef<HTMLDivElement>(null);
 
@@ -194,6 +199,7 @@ export function TelegramUI() {
 
     const openChat = useCallback((channelId: string, opts: {keepSearch?: boolean; postId?: string} = {}) => {
         chatClosed.current = false;
+        setReactionPicker(null);
         const state = getState();
         const target = state.entities?.channels?.channels?.[channelId];
         const summary = getChatSummary(state, channelId);
@@ -234,6 +240,23 @@ export function TelegramUI() {
         setFallbackChannel(undefined);
         syncRoute(target);
     }, [syncRoute]);
+
+    const toggleQuickReaction = useCallback((post: MMPost, emojiName: string) => {
+        const myUserId = getMyId(getState());
+        if (!myUserId || !emojiName) return;
+
+        const mine = getReactions(getBlock(post.channel_id), post.id)
+            .some((reaction) => reaction.user_id === myUserId && reaction.emoji_name === emojiName);
+        const optimistic: MMReaction = {user_id: myUserId, post_id: post.id, emoji_name: emojiName, create_at: Date.now()};
+        // The websocket echoes the authoritative record. Restore the previous state if the API rejects the change.
+        receiveReaction(optimistic, !mine);
+        if (!mine) rememberEmoji(emojiName);
+        const call = mine ? api.removeReaction(myUserId, post.id, emojiName) : api.addReaction(myUserId, post.id, emojiName);
+        call.catch(() => {
+            receiveReaction(optimistic, mine);
+            toast('Could not update the reaction', 'error');
+        });
+    }, [toast]);
 
     const actions: TgActions = useMemo(() => ({
         setUI,
@@ -280,6 +303,7 @@ export function TelegramUI() {
                 setContextMenu(null);
                 return;
             }
+            setReactionPicker(null);
             const menuItems = buildPostMenu(target.post, {
                 todo: (post) => {
                     if (latestUI.current.selectedChannelId !== post.channel_id) openChat(post.channel_id);
@@ -300,27 +324,8 @@ export function TelegramUI() {
                         },
                     },
                 }),
-                react: (post) => setReactionPicker({post, x: target.x, y: target.y, autoFocus: true}),
-                quickReact: (post, emojiName) => {
-                    const current = getState();
-                    const myUserId = current.entities?.users?.currentUserId || '';
-                    if (!myUserId || !emojiName) {
-                        return;
-                    }
-                    const mine = getReactions(getBlock(post.channel_id), post.id)
-                        .some((reaction) => reaction.user_id === myUserId && reaction.emoji_name === emojiName);
-                    const optimistic: MMReaction = {user_id: myUserId, post_id: post.id, emoji_name: emojiName, create_at: Date.now()};
-                    // Toggle locally right away — the websocket echo overwrites it with the
-                    // authoritative record and the failure branch puts it back if the API says no.
-                    receiveReaction(optimistic, !mine);
-                    const call = mine
-                        ? api.removeReaction(myUserId, post.id, emojiName)
-                        : api.addReaction(myUserId, post.id, emojiName);
-                    call.catch(() => {
-                        receiveReaction(optimistic, mine);
-                        toast('Could not update the reaction', 'error');
-                    });
-                },
+                react: (post) => setReactionPicker({post, x: target.x, y: target.y}),
+                quickReact: toggleQuickReaction,
                 thread: (post) => setUI({threadRootId: post.root_id || post.id}),
                 forward: (post) => setUI({modal: 'forward', modalPayload: {post}}),
                 markUnread: (post) => {
@@ -347,14 +352,15 @@ export function TelegramUI() {
             }, target.url);
             setContextMenu({x: target.x, y: target.y, items: menuItems});
         },
-        openReactionPicker: (post, x, y, autoFocus) => setReactionPicker({post, x, y, autoFocus}),
+        openReactionPicker: (post, x, y) => setReactionPicker({post, x, y}),
+        openReactionStrip: (post, anchor) => setReactionPicker((current) => current && 'anchor' in current && current.anchor === anchor ? current : {post, anchor}),
         setTab: (tabId) => setUI({activeTabId: tabId, search: '', searchOpen: false}),
         refreshChats: () => setUI({}),
         disableUI: () => {
             // The plugin exposes this through index.tsx (which flips the setting).
             (window as any).dispatchEvent(new CustomEvent('tgw:disable'));
         },
-    }), [me?.id, openChat, setUI, toast]);
+    }), [me?.id, openChat, setUI, toast, toggleQuickReaction]);
 
     // Keep the selected chat in sync with the Mattermost app (notification clicks, deep links).
     const hostSyncPrimed = useRef(false);
@@ -449,7 +455,13 @@ export function TelegramUI() {
                             width={contextMenu.items.some((item) => item !== 'separator' && (item.key === 'reactions' || item.key.startsWith('reaction-'))) ? 280 : 220}
                         />
                     )}
-                    {reactionPicker && (
+                    {reactionPicker && ('anchor' in reactionPicker ? (
+                        <ReactionStrip key={reactionPicker.post.id} post={reactionPicker.post} anchor={reactionPicker.anchor}
+                            onClose={closeReactionPicker} onPick={(name) => {
+                                closeReactionPicker();
+                                toggleQuickReaction(reactionPicker.post, name);
+                            }}/>
+                    ) : (
                         <div
                             className="tgw-floating-picker"
                             style={{
@@ -459,18 +471,17 @@ export function TelegramUI() {
                             }}
                         >
                             <EmojiPicker
-                                autoFocus={reactionPicker.autoFocus}
-                                onClose={() => setReactionPicker(null)}
+                                onClose={closeReactionPicker}
                                 onPick={(name) => {
                                     const myId = getState().entities?.users?.currentUserId;
                                     if (myId) {
                                         api.addReaction(myId, reactionPicker.post.id, name).catch(() => toast('Could not add the reaction', 'error'));
                                     }
-                                    setReactionPicker(null);
+                                    closeReactionPicker();
                                 }}
                             />
                         </div>
-                    )}
+                    ))}
                     <div className="tgw-toasts">
                         {toasts.filter((entry) => entry.message !== 'Microphone access denied').map((entry) => (
                             <div key={entry.id} className={`tgw-toast tgw-toast-${entry.kind}`}>{entry.message}</div>

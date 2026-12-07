@@ -72,7 +72,8 @@ export interface TgActions {
     startReply: (post: MMPost | null) => void;
     startEditing: (post: MMPost | null) => void;
     openContextMenu: (target: ContextTarget | null) => void;
-    openReactionPicker: (post: MMPost, x: number, y: number, autoFocus: boolean) => void;
+    openReactionPicker: (post: MMPost, x: number, y: number) => void;
+    openReactionStrip: (post: MMPost, anchor: HTMLButtonElement) => void;
     setTab: (tabId: string) => void;
     refreshChats: () => void;
     disableUI: () => void;

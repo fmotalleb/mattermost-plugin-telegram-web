@@ -430,11 +430,6 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
     const cancelReactionHover = useCallback(() => window.clearTimeout(reactionHoverTimer.current), []);
     useEffect(() => cancelReactionHover, [cancelReactionHover]);
 
-    const openReactionPicker = (button: HTMLButtonElement, autoFocus: boolean) => {
-        const bounds = button.getBoundingClientRect();
-        actions.openReactionPicker(post, bounds.left + bounds.width / 2, bounds.top + bounds.height / 2, autoFocus);
-    };
-
     const positionViewers = useCallback(() => {
         const element = viewersWrapRef.current;
         if (!element) {
@@ -679,13 +674,14 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
                     onPointerEnter={(event) => {
                         if (event.pointerType === 'touch') return;
                         const button = event.currentTarget;
-                        reactionHoverTimer.current = window.setTimeout(() => openReactionPicker(button, false), REACTION_HOVER_MS);
+                        reactionHoverTimer.current = window.setTimeout(() => actions.openReactionStrip(post, button), REACTION_HOVER_MS);
                     }}
                     onPointerLeave={cancelReactionHover}
                     onPointerDown={cancelReactionHover}
                     onClick={(event) => {
                         cancelReactionHover();
-                        openReactionPicker(event.currentTarget, true);
+                        const bounds = event.currentTarget.getBoundingClientRect();
+                        actions.openReactionPicker(post, bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
                     }}
                 >
                     <IconEmoji size={18}/>
