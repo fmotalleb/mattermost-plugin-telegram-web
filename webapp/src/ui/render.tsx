@@ -8,7 +8,7 @@ import {safeLinkURL} from '../mm/urls';
 
 import React from 'react';
 import {emojiChar, replaceShortcodes, replaceUnsupportedMattermostShortcodes, splitEmoji} from '../mm/emoji';
-import {copyToClipboard, escapeHtml} from '../mm/utils';
+import {copyToClipboard, directionOf, escapeHtml} from '../mm/utils';
 import {TgContext} from './context';
 import {MermaidDiagram} from './MermaidDiagram';
 import {Emoji} from './Emoji';
@@ -202,6 +202,45 @@ function styleAllMentions(node: React.ReactNode): React.ReactNode {
     return React.cloneElement(element, undefined, styleAllMentions(props.children));
 }
 
+const PARAGRAPH_ELEMENTS = new Set(['p', 'div', 'section', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'td', 'th']);
+const STRUCTURAL_ELEMENTS = new Set(['ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tfoot', 'tr']);
+
+/** Give each hard-broken line its own base direction for Chromium's native selection painting. */
+function directMessageParagraphs(content: React.ReactNode): React.ReactNode[] {
+    const children = React.Children.toArray(content).flatMap<React.ReactNode>((child, index) => {
+        if (typeof child !== 'string' || !child.includes('\n')) return [child];
+        return child.split(/\r?\n/).flatMap((text, line) => line ? [<br key={`break-${index}-${line}`}/>, text] : [text]);
+    });
+    const isBreak = (node: React.ReactNode) => React.isValidElement(node) && node.type === 'br';
+    const hasBreaks = children.some(isBreak);
+    const output: React.ReactNode[] = [];
+    let line: React.ReactNode[] = [];
+    const finishLine = () => {
+        if (!line.length) return;
+        output.push(<span className="tgw-message-line" dir="auto" key={`line-${output.length}`}>{line}</span>);
+        line = [];
+    };
+    for (const child of children) {
+        const tag = React.isValidElement(child) && typeof child.type === 'string' ? child.type : '';
+        if (React.isValidElement(child) && (PARAGRAPH_ELEMENTS.has(tag) || STRUCTURAL_ELEMENTS.has(tag) || child.type === React.Fragment)) {
+            finishLine();
+            const element = child as React.ReactElement<{dir?: string; children?: React.ReactNode}>;
+            const props = PARAGRAPH_ELEMENTS.has(tag) ? {dir: element.props.dir || 'auto'} : undefined;
+            const content = element.props.children;
+            output.push(content == null ? React.cloneElement(element, props)
+                : React.cloneElement(element, props, directMessageParagraphs(content)));
+        } else if (tag === 'pre' || tag === 'hr' || !hasBreaks) {
+            finishLine();
+            output.push(child);
+        } else {
+            line.push(child);
+            if (isBreak(child)) finishLine();
+        }
+    }
+    finishLine();
+    return output;
+}
+
 function FormattedBody({message, postId, mentionKeys, className, onTaskToggle}: MessageBodyProps) {
     const tg = React.useContext(TgContext);
     const bodyRef = React.useRef<HTMLSpanElement>(null);
@@ -212,9 +251,9 @@ function FormattedBody({message, postId, mentionKeys, className, onTaskToggle}: 
         return /^[a-zA-Z0-9._-]+$/.test(username) && !['all', 'channel', 'here'].includes(username.toLowerCase()) && !node.closest('code, pre');
     };
     React.useLayoutEffect(() => {
-        // Direction belongs on the list itself: a directional list item alone moves its text,
-        // but leaves the marker on the side chosen by the surrounding page.
-        bodyRef.current?.querySelectorAll('ul, ol').forEach((list) => list.setAttribute('dir', 'auto'));
+        // Use the full list text for the marker side. Native dir=auto skips paragraphs that
+        // have their own direction, as well as the isolated Latin runs inside list items.
+        bodyRef.current?.querySelectorAll('ul, ol').forEach((list) => list.setAttribute('dir', directionOf(list.textContent || '')));
         bodyRef.current?.querySelectorAll(mentionSelector).forEach((node) => {
             if (usernameOf(node).toLowerCase() === 'all' && !node.closest('code, pre')) node.classList.add('tgw-mention-all');
             if (!isUserMention(node)) return;
@@ -240,7 +279,7 @@ function FormattedBody({message, postId, mentionKeys, className, onTaskToggle}: 
         },
     };
     const onClick = (event: React.MouseEvent<HTMLSpanElement>) => handleBodyClick(event, tg?.actions.toast);
-    const fallback = <span {...mentionHandlers} className={className} onClick={onClick}>{renderFallback(message, mentionKeys)}</span>;
+    const fallback = <span {...mentionHandlers} className={className} dir="auto" onClick={onClick}>{directMessageParagraphs(renderFallback(message, mentionKeys))}</span>;
 
     if (!message) {
         return fallback;
@@ -280,7 +319,7 @@ function FormattedBody({message, postId, mentionKeys, className, onTaskToggle}: 
         // the fallback renderer uses, applied to the whole rendered tree; linkify first so the
         // bare-domain links it creates pass through the emoji walk untouched.
         rendered = styleAllMentions(wrapEmojiNodes(linkifyNodes(rendered)));
-        rendered = isolateLatinRuns(rendered);
+        rendered = isolateLatinRuns(directMessageParagraphs(rendered));
         rendered = normalizeHostLists(rendered, markdownTaskStates(message), onTaskToggle);
     } catch (error) {
         // eslint-disable-next-line no-console
@@ -290,7 +329,7 @@ function FormattedBody({message, postId, mentionKeys, className, onTaskToggle}: 
 
     return (
         <BodyBoundary fallback={fallback}>
-            <span {...mentionHandlers} className={`tgw-message-body ${className || ''}`} onClick={onClick}>{rendered}</span>
+            <span {...mentionHandlers} className={`tgw-message-body ${className || ''}`} dir="auto" onClick={onClick}>{rendered}</span>
         </BodyBoundary>
     );
 }

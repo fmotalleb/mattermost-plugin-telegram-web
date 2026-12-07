@@ -704,6 +704,44 @@ class CDP {
             await cdp.clickSelector('.tgw-quick-close');
             await cdp.waitFor('!document.querySelector(".tgw-quick-dialog")');
 
+            const mixedText = 'English line\nمورد مربوط به 192.0.2.15 انجام شد.\n\nآی لینوک';
+            for (const useHostFormatter of [false, true]) {
+                const id = useHostFormatter ? 'host-selection-lines' : 'fallback-selection-lines';
+                const mixed = `[data-post-id="${id}"] .tgw-message-text`;
+                await cdp.eval(`(() => {
+                    const message = ${JSON.stringify(mixedText)};
+                    if (${useHostFormatter}) window.PostUtils = {
+                        formatText: text => text,
+                        messageHtmlToComponent: text => text === message ? React.createElement('p', null, text) : text,
+                    };
+                    const post = {...posts.p3, id: '${id}', create_at: Date.now(), message, metadata: {}};
+                    window.__wsHandlers.posted({data: {post: JSON.stringify(post)}});
+                })()`);
+                await cdp.waitFor(`!!document.querySelector('${mixed}')`);
+                await cdp.eval('document.fonts.ready.then(() => true)');
+                for (const compact of [false, true]) {
+                    await cdp.eval(`document.querySelector('.tgw-root').classList.toggle('tgw-compact', ${compact})`);
+                    await cdp.clickSelector(mixed);
+                    await cdp.selectAll();
+                    const layout = await cdp.eval(`(() => {
+                        const lines = Array.from(document.querySelectorAll('${mixed} .tgw-message-line')).filter(line => line.textContent.trim());
+                        return lines.map((line) => {
+                            const range = document.createRange();
+                            range.selectNodeContents(line);
+                            const rects = Array.from(range.getClientRects()).filter(rect => rect.width > 0);
+                            return {direction: getComputedStyle(line).direction,
+                                top: Math.min(...rects.map(rect => rect.top)), bottom: Math.max(...rects.map(rect => rect.bottom))};
+                        });
+                    })()`);
+                    const label = `${useHostFormatter ? 'Mattermost' : 'fallback'} rendering in ${compact ? 'compact' : 'normal'} mode`;
+                    ok(layout.map(line => line.direction).join(',') === 'ltr,rtl,rtl' &&
+                        layout.slice(1).every((line, index) => line.top + 0.1 >= layout[index].bottom),
+                    `${label} gives each line its direction and keeps highlights from crossing between lines`);
+                    ok(await selectedText() === mixedText, `${label} preserves mixed-direction text and blank lines when selected`);
+                }
+            }
+            await cdp.eval("delete window.PostUtils; document.querySelector('.tgw-root').classList.remove('tgw-compact')");
+
             const search = '.tgw-search input';
             await cdp.clickSelector(search);
             await cdp.type('deploy');

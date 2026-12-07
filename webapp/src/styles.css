@@ -1599,19 +1599,18 @@
 .tgw-message-text {
     display: block;
     font-size: var(--tgw-message-font-size);
-    line-height: 1.4;
+    /* Use the font's full line box so adjacent native selection highlights don't overlap. */
+    line-height: normal;
     white-space: pre-wrap;
     word-break: break-word;
-    /* Per-paragraph first-strong direction, the way Telegram renders mixed LTR/RTL chats.
-       unicode-bidi is not inherited, so the block children below need it too. */
     unicode-bidi: plaintext;
 }
 
 .tgw-message-body {
-    /* Let each paragraph choose direction from its own first strong character. A dir="auto"
-       wrapper would lock every paragraph to the direction of the message's first line. */
     unicode-bidi: plaintext;
 }
+
+.tgw-root .tgw-message-line { display: block; }
 
 .tgw-bidi-ltr {
     direction: ltr;
@@ -4204,10 +4203,6 @@
 .tgw-root.tgw-compact .tgw-bubble {
     padding: 4px 9px 4px;
     border-radius: 10px;
-}
-
-.tgw-root.tgw-compact .tgw-message-text {
-    line-height: 1.28;
 }
 
 .tgw-root.tgw-compact .tgw-msg-meta {
