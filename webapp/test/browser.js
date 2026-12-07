@@ -812,14 +812,17 @@ class CDP {
                 const trigger = document.querySelector('${reactionButton}').getBoundingClientRect();
                 const bounds = strip.getBoundingClientRect();
                 const anchored = Math.min(Math.abs(bounds.bottom - trigger.top), Math.abs(bounds.top - trigger.bottom)) <= 2;
+                const firstBounds = first.getBoundingClientRect();
+                const secondBounds = second.getBoundingClientRect();
+                const newestAtBottom = firstBounds.top >= secondBounds.bottom && firstBounds.bottom <= bounds.bottom && secondBounds.top >= bounds.top;
                 return strip.scrollHeight > strip.clientHeight && strip.clientHeight > strip.clientWidth &&
-                    anchored && first.title === ':muscle:' && second.title === ':+1:' && first.getAttribute('aria-pressed') === 'true';
-            })()`), 'the vertical strip shows the newest context-menu reactions first');
+                    anchored && newestAtBottom && first.title === ':muscle:' && second.title === ':+1:' && first.getAttribute('aria-pressed') === 'true';
+            })()`), 'the vertical strip starts with the newest reaction at the bottom');
 
             const scrollPoint = await point(strip);
             await move(scrollPoint);
-            await cdp.send('Input.dispatchMouseEvent', {type: 'mouseWheel', ...scrollPoint, deltaX: 0, deltaY: 180});
-            await cdp.waitFor(`document.querySelector('${strip}')?.scrollTop >= 140`);
+            await cdp.send('Input.dispatchMouseEvent', {type: 'mouseWheel', ...scrollPoint, deltaX: 0, deltaY: -180});
+            await cdp.waitFor(`document.querySelector('${strip}')?.scrollTop <= -140`);
             const choice = await cdp.eval(`(() => {
                 const strip = document.querySelector('${strip}');
                 const viewport = strip.getBoundingClientRect();
@@ -828,7 +831,7 @@ class CDP {
                     return bounds.top > viewport.top && bounds.bottom < viewport.bottom;
                 }).title;
             })()`);
-            ok(![':muscle:', ':+1:'].includes(choice), 'the wheel reveals more reactions past the recents');
+            ok(![':muscle:', ':+1:'].includes(choice), 'scrolling up reveals more reactions above the recents');
             await cdp.clickSelector(`${strip} button[title="${choice}"]`);
             const chosenName = choice.slice(1, -1);
             await cdp.waitFor(`window.__payloads.some(({path, body}) => path === '/reactions' && body.post_id === 'p3' && body.emoji_name === ${JSON.stringify(chosenName)})`);
