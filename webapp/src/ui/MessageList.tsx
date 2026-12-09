@@ -29,6 +29,7 @@ import {
 import {useTg} from './context';
 import type {ContextTarget} from './context';
 import {EmojiText} from './EmojiText';
+import {forwardablePostId} from './forward-drag';
 import {MessageBody} from './render';
 import {OverlayScrollbar} from './OverlayScrollbar';
 import {SystemMessage} from './SystemMessage';
@@ -542,7 +543,7 @@ function MessageRow({quick = false, post, meta, isGroup, channel, highlighted, o
                     </Avatar>
                 )}
             </div>
-            <div className={`tgw-bubble ${meta.showAvatar ? '' : 'tgw-bubble-grouped'}`} tabIndex={-1}>
+            <div className={`tgw-bubble ${meta.showAvatar ? '' : 'tgw-bubble-grouped'}`} tabIndex={-1} data-tgw-forward-post={quick ? undefined : forwardablePostId(post)}>
                 {post.metadata?.priority?.priority === 'urgent' && <div className="tgw-msg-priority">Urgent</div>}
                 {post.props?.tgw_forwarded_from && (
                     <div className="tgw-msg-forwarded">Forwarded from {post.props.tgw_forwarded_name || 'another chat'}</div>

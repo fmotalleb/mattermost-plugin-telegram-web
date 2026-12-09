@@ -69,6 +69,7 @@ export interface TgActions {
     closeModal: () => void;
     askConfirm: (dialog: ConfirmDialog) => void;
     toast: (message: string, kind?: 'info' | 'error' | 'success') => void;
+    forwardPost: (postId: string, channelId: string) => Promise<boolean>;
     startReply: (post: MMPost | null) => void;
     startEditing: (post: MMPost | null) => void;
     openContextMenu: (target: ContextTarget | null) => void;

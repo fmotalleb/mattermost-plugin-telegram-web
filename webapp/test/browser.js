@@ -16,6 +16,7 @@
  *   TGW_MESSAGE_GESTURES_ONLY=1 npm run test:browser   (double-click reply and hover reactions)
  *   TGW_SELECT_ALL_ONLY=1 npm run test:browser   (scoped keyboard selection)
  *   TGW_TYPE_TO_COMPOSE_ONLY=1 npm run test:browser   (typing with the composer unfocused)
+ *   TGW_FORWARD_DRAG_ONLY=1 npm run test:browser   (dragging messages to sidebar chats)
  */
 
 const fs = require('fs');
@@ -627,6 +628,76 @@ class CDP {
 
         const bootErrors = await cdp.eval('window.__pageErrors');
         ok(bootErrors.length === 0, `bundle booted without page errors${bootErrors.length ? ` (${bootErrors[0]})` : ''}`);
+
+        if (process.env.TGW_FORWARD_DRAG_ONLY) {
+            const text = '[data-post-id="p3"] .tgw-message-text strong';
+            const chat = `.tgw-chat-row[data-tgw-forward-channel="${ids.TOWN}"]`;
+            const point = (selector, fraction = 0.5) => cdp.eval(`(() => {
+                const node = document.querySelector(${sub(selector)});
+                node.scrollIntoView({block: 'center', inline: 'nearest', behavior: 'instant'});
+                const rect = node.getBoundingClientRect();
+                return {x: Math.round(rect.left + rect.width * ${fraction}), y: Math.round(rect.top + rect.height / 2)};
+            })()`);
+            const press = (pos) => cdp.send('Input.dispatchMouseEvent', {type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...pos});
+            const move = (pos) => cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', button: 'left', buttons: 1, ...pos});
+            const release = (pos) => cdp.send('Input.dispatchMouseEvent', {type: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...pos});
+            const forwards = () => cdp.eval('window.__payloads.filter(({path}) => path === "/plugins/com.telegramweb.ui/api/v1/forward").map(({body}) => body)');
+            const to = await point(chat);
+            const from = await point(text, 0.1);
+            const throughText = await point(text, 0.5);
+            const endOfText = await point(text, 0.9);
+            const startForward = async (source, target) => {
+                await press(source);
+                await sleep(350);
+                await move(target);
+            };
+
+            await cdp.send('Input.dispatchMouseEvent', {type: 'mouseMoved', ...from});
+            await press(from);
+            await move(throughText);
+            await move(endOfText);
+            await release(endOfText);
+            ok(await cdp.eval('String(getSelection()).length > 0') && (await forwards()).length === 0,
+                'dragging over text without holding still selects it');
+
+            await cdp.eval('getSelection().removeAllRanges()');
+            await startForward(from, to);
+            ok(await cdp.eval(`!!document.querySelector(${sub(chat + '[data-tgw-forward-over]')})`) && (await forwards()).length === 0,
+                'holding and dragging highlights the destination without sending before release');
+            await cdp.send('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+            await cdp.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+            await release(to);
+            ok(await cdp.eval('!document.querySelector("[data-tgw-forward-over]")') && (await forwards()).length === 0,
+                'Escape cancels forwarding and clears the highlight');
+
+            await startForward(from, to);
+            await release(to);
+            await cdp.waitFor('document.querySelector(".tgw-toast-success")?.textContent === "Message forwarded"');
+            const requests = await forwards();
+            ok(requests.length === 1 && requests[0].post_id === 'p3' && requests[0].channel_id === ids.TOWN,
+                'dropping sends the selected message to the destination exactly once');
+            ok(await cdp.eval(`!!document.querySelector('.tgw-chat-row-active[data-tgw-forward-channel="${ids.DM}"]') && !document.querySelector('[data-tgw-forward-dragging], [data-tgw-forward-over]')`),
+                'dropping keeps the source chat open and clears drag feedback');
+
+            await cdp.eval(`(() => {
+                const reply = {...posts.p3, id: 'forward-thread-reply', root_id: 'p3', create_at: Date.now(), message: 'Forward this reply', metadata: {}};
+                posts[reply.id] = reply;
+                window.__wsHandlers.posted({data: {post: JSON.stringify(reply)}});
+            })()`);
+            const threadLink = '[data-post-id="p3"] .tgw-thread-link';
+            await cdp.waitFor(`!!document.querySelector(${sub(threadLink)})`);
+            await cdp.clickSelector(threadLink);
+            const threadText = '[data-tgw-forward-post="forward-thread-reply"] .tgw-message-text';
+            await cdp.waitFor(`!!document.querySelector(${sub(threadText)})`);
+            const replyFrom = await point(threadText);
+            await startForward(replyFrom, to);
+            await release(to);
+            await cdp.waitFor(`window.__payloads.some(({path, body}) => path === '/plugins/com.telegramweb.ui/api/v1/forward' && body.post_id === 'forward-thread-reply')`);
+            const replyRequests = (await forwards()).filter(({post_id}) => post_id === 'forward-thread-reply');
+            ok(replyRequests.length === 1 && replyRequests[0].channel_id === ids.TOWN, 'a thread reply can also be dropped onto a sidebar chat');
+            report('DRAG TO FORWARD BROWSER TEST');
+            return;
+        }
 
         if (process.env.TGW_TYPE_TO_COMPOSE_ONLY) {
             // Let the existing chat-open focus retries finish so they cannot mask a missed key.

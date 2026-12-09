@@ -163,6 +163,7 @@ export function ChatRow({summary, avatarOnly, selected, onSelect, onContextMenu,
     return (
         <button
             type="button"
+            data-tgw-forward-channel={summary.id}
             title={avatarOnly ? title : undefined}
             aria-label={avatarOnly ? title : undefined}
             draggable={draggable}

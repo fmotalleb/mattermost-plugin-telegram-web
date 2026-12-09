@@ -11,6 +11,7 @@ import {useSelector} from '../mm/store';
 import type {MMChannel, MMPost} from '../mm/types';
 import {DAY, displayName, formatDateSeparator, formatMessageStamp, formatTime} from '../mm/utils';
 import {useTg} from './context';
+import {forwardablePostId} from './forward-drag';
 import {Attachment, filesOfPost} from './MessageList';
 import {OverlayScrollbar} from './OverlayScrollbar';
 import {MessageBody} from './render';
@@ -138,7 +139,7 @@ export function ThreadPanel({rootId, channel, onClose}: ThreadPanelProps) {
                         return (
                             <div key={post.id} className={`tgw-thread-post ${isRoot ? 'tgw-thread-root' : ''}`}>
                                 <Avatar userId={post.user_id} name={author ? displayName(author) : ''} size={36}/>
-                                <div className="tgw-thread-post-body" tabIndex={-1}>
+                                <div className="tgw-thread-post-body" tabIndex={-1} data-tgw-forward-post={forwardablePostId(post)}>
                                     <div className="tgw-thread-post-head">
                                         <span className="tgw-thread-author">{author ? displayName(author) : 'User'}</span>
                                         <button type="button" className="tgw-thread-goto" onClick={() => goToMessage(post)}>Go to message</button>

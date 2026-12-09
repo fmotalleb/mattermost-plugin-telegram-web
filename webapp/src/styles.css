@@ -4757,6 +4757,23 @@ body.tgw-root-active {
     box-shadow: inset 0 2px 0 var(--tgw-accent);
 }
 
+.tgw-root[data-tgw-forward-dragging],
+.tgw-root[data-tgw-forward-dragging] :is([data-tgw-forward-post], .tgw-message-text, .tgw-post-attachment, .tgw-chat-row) {
+    cursor: grabbing;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.tgw-root [data-tgw-forward-source],
+.tgw-root .tgw-chat-row[data-tgw-forward-over] {
+    outline: 2px solid var(--tgw-accent);
+}
+
+.tgw-root .tgw-chat-row[data-tgw-forward-over] {
+    background: var(--tgw-accent-soft);
+    outline-offset: -2px;
+}
+
 /* Quick conversations keep the main chat mounted underneath. */
 .tgw-root .tgw-quick-backdrop {
     position: fixed;

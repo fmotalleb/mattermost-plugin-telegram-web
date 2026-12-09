@@ -28,6 +28,7 @@ import type {TgActions, TgUIState} from './context';
 import {Avatar} from './primitives';
 import {bindScopedSelectAll} from './select-all';
 import {bindTypeToCompose} from './type-to-compose';
+import {bindForwardDrag} from './forward-drag';
 
 const QuickChat = deferred(() => import(/* webpackChunkName: "quickchat" */ './QuickChat').then((module) => module.QuickChat), 'quick chat');
 const InfoPanel = deferred(() => import(/* webpackChunkName: "infopanel" */ './InfoPanel').then((module) => module.InfoPanel), 'chat information');
@@ -164,6 +165,23 @@ export function TelegramUI() {
         setToasts((current) => [...current, {id, message, kind}]);
         setTimeout(() => setToasts((current) => current.filter((entry) => entry.id !== id)), 4000);
     }, []);
+
+    const forwardPost = useCallback(async (postId: string, channelId: string) => {
+        try {
+            await api.forwardPost(postId, channelId);
+            toast('Message forwarded', 'success');
+            return true;
+        } catch (error: any) {
+            toast(error?.message || 'Could not forward the message', 'error');
+            return false;
+        }
+    }, [toast]);
+
+    useEffect(() => {
+        const root = overlayRef.current;
+        if (root && settings.mode === 'on' && !isMobile) return bindForwardDrag(root, forwardPost);
+        return undefined;
+    }, [settings.mode, isMobile, forwardPost]);
 
     // Push the Mattermost route for the open chat so reloads, deep links, notifications and the
     // back button all agree with what the overlay is showing.
@@ -303,6 +321,7 @@ export function TelegramUI() {
         closeModal: () => setUI({modal: null, modalPayload: undefined}),
         askConfirm: (dialog) => setUI({confirm: dialog}),
         toast,
+        forwardPost,
         startReply: (post) => setUI({replyTo: post, editing: null}),
         startEditing: (post) => setUI({editing: post, replyTo: null}),
         openContextMenu: (target) => {
@@ -367,7 +386,7 @@ export function TelegramUI() {
             // The plugin exposes this through index.tsx (which flips the setting).
             (window as any).dispatchEvent(new CustomEvent('tgw:disable'));
         },
-    }), [me?.id, openChat, setUI, toast, toggleQuickReaction]);
+    }), [me?.id, openChat, setUI, toast, forwardPost, toggleQuickReaction]);
 
     // Keep the selected chat in sync with the Mattermost app (notification clicks, deep links).
     const hostSyncPrimed = useRef(false);

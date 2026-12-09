@@ -741,12 +741,9 @@ function ForwardModal({post}: {post: MMPost}) {
             return;
         }
         setBusy(true);
-        try {
-            await api.forwardPost(post.id, channelId);
+        if (await actions.forwardPost(post.id, channelId)) {
             actions.closeModal();
-            actions.toast('Message forwarded', 'success');
-        } catch (error: any) {
-            actions.toast(error?.message || 'Could not forward the message', 'error');
+        } else {
             setBusy(false);
         }
     };
