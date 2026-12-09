@@ -27,6 +27,7 @@ import {TgContext} from './context';
 import type {TgActions, TgUIState} from './context';
 import {Avatar} from './primitives';
 import {bindScopedSelectAll} from './select-all';
+import {bindTypeToCompose} from './type-to-compose';
 
 const QuickChat = deferred(() => import(/* webpackChunkName: "quickchat" */ './QuickChat').then((module) => module.QuickChat), 'quick chat');
 const InfoPanel = deferred(() => import(/* webpackChunkName: "infopanel" */ './InfoPanel').then((module) => module.InfoPanel), 'chat information');
@@ -100,8 +101,14 @@ export function TelegramUI() {
     const overlayRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
-        if (overlayRef.current) return bindScopedSelectAll(overlayRef.current);
-        return undefined;
+        const root = overlayRef.current;
+        if (!root) return undefined;
+        const unbindSelectAll = bindScopedSelectAll(root);
+        const unbindTypeToCompose = bindTypeToCompose(root);
+        return () => {
+            unbindSelectAll();
+            unbindTypeToCompose();
+        };
     }, [settings.mode]);
 
     const me = useSelector((state) => state.entities?.users?.profiles?.[state.entities?.users?.currentUserId]);

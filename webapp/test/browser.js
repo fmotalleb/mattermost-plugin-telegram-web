@@ -15,6 +15,7 @@
  *   TGW_CHAT_DENSITY_ONLY=1 npm run test:browser   (font preferences and overlay scrollbars)
  *   TGW_MESSAGE_GESTURES_ONLY=1 npm run test:browser   (double-click reply and hover reactions)
  *   TGW_SELECT_ALL_ONLY=1 npm run test:browser   (scoped keyboard selection)
+ *   TGW_TYPE_TO_COMPOSE_ONLY=1 npm run test:browser   (typing with the composer unfocused)
  */
 
 const fs = require('fs');
@@ -419,6 +420,12 @@ class CDP {
         await this.send('Input.insertText', {text});
     }
 
+    /** Dispatch a printable key, including keydown before the browser inserts text. */
+    async typeKey(key) {
+        await this.send('Input.dispatchKeyEvent', {type: 'keyDown', key, text: key});
+        await this.send('Input.dispatchKeyEvent', {type: 'keyUp', key});
+    }
+
     async selectAll(modifiers = 2) {
         const shortcut = {key: 'a', code: 'KeyA', modifiers, windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65};
         await this.send('Input.dispatchKeyEvent', {type: 'keyDown', ...shortcut});
@@ -620,6 +627,55 @@ class CDP {
 
         const bootErrors = await cdp.eval('window.__pageErrors');
         ok(bootErrors.length === 0, `bundle booted without page errors${bootErrors.length ? ` (${bootErrors[0]})` : ''}`);
+
+        if (process.env.TGW_TYPE_TO_COMPOSE_ONLY) {
+            // Let the existing chat-open focus retries finish so they cannot mask a missed key.
+            await sleep(800);
+            const composer = '.tgw-shell .tgw-composer textarea';
+            const isFocusedWith = (selector, value) => cdp.eval(`document.activeElement === document.querySelector(${sub(selector)}) && document.activeElement.value === ${sub(value)}`);
+            await cdp.clickSelector('[data-post-id="p3"] .tgw-message-text strong');
+            await cdp.typeKey('H');
+            ok(await isFocusedWith(composer, 'H'), 'the first key after clicking a message immediately focuses and types into the composer');
+            await cdp.typeKey('i');
+            ok(await isFocusedWith(composer, 'Hi'), 'subsequent keys use the focused composer as usual');
+
+            await cdp.eval('document.getElementById("post_textbox").focus()');
+            await cdp.typeKey('!');
+            ok(await isFocusedWith(composer, 'Hi!') && await cdp.eval('document.getElementById("post_textbox").value === ""'),
+                'the first key after a host focus grab goes straight into the existing message');
+
+            await cdp.clickSelector('.tgw-search input');
+            await cdp.typeKey('a');
+            ok(await isFocusedWith('.tgw-search input', 'a'), 'typing in sidebar search keeps focus and text there');
+            await cdp.clickSelector('.tgw-search-clear');
+
+            await cdp.eval('document.querySelector(".tgw-chat-row:not(.tgw-chat-row-active)").dispatchEvent(new MouseEvent("auxclick", {button: 1, bubbles: true, cancelable: true}))');
+            const quickComposer = '.tgw-quick-dialog .tgw-composer textarea';
+            await cdp.waitFor(`!!document.querySelector(${sub(quickComposer)})`);
+            await cdp.clickSelector('.tgw-quick-dialog .tgw-chat-header-title');
+            await cdp.typeKey('س');
+            ok(await isFocusedWith(quickComposer, 'س') && await cdp.eval(`document.querySelector(${sub(composer)}).value === 'Hi!'`),
+                'the first printable key in Quick Chat goes into its own composer');
+
+            await cdp.eval('document.querySelector(\'.tgw-quick-dialog button[title="Search in chat"]\').click()');
+            const quickSearch = '.tgw-quick-dialog .tgw-inchat-search input';
+            await cdp.waitFor(`!!document.querySelector(${sub(quickSearch)})`);
+            await cdp.typeKey('r');
+            ok(await isFocusedWith(quickSearch, 'r'), 'typing in Quick Chat search keeps focus and text there');
+
+            await cdp.eval('document.querySelector(\'.tgw-quick-dialog button[title="Close search"]\').click()');
+            await cdp.clickSelector('.tgw-quick-dialog .tgw-send-button', 0, 'right');
+            await cdp.waitFor(`!!document.activeElement.closest('[aria-label="Send options"]')`);
+            await cdp.typeKey('z');
+            ok(await cdp.eval(`!!document.activeElement.closest('[aria-label="Send options"]')`), 'typing keeps focus in an open composer menu');
+            await cdp.chooseComposerItem('Send options', 'View scheduled messages');
+            await cdp.waitFor(`!!document.activeElement.closest('[aria-label="Scheduled messages"]')`);
+            await cdp.typeKey('z');
+            ok(await cdp.eval(`!!document.activeElement.closest('[aria-label="Scheduled messages"]') && document.querySelector(${sub(quickComposer)}).value === 'س'`),
+                'typing keeps focus in a dialog opened above Quick Chat');
+            report('TYPE TO COMPOSE BROWSER TEST');
+            return;
+        }
 
         if (process.env.TGW_SELECT_ALL_ONLY) {
             const selectedText = () => cdp.eval('String(window.getSelection())');
